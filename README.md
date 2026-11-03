@@ -31,3 +31,13 @@ uvicorn app.main:app --reload
 ## 基础网页与数据库
 
 运行服务后访问 http://127.0.0.1:8000/。页面可添加、查看和删除示例记录，数据保存在项目目录的 `app.db` 中。数据库启动时也会自动创建示例表；如果修改了 `DATABASE_URL`，数据将存入该配置指向的数据库。`app/modules/items.py` 是前端与数据库联通的示例模块，确定选题后可以替换。`create_all` 不会迁移已有表结构，修改模型后需另行管理迁移。
+
+## 晨光早报五个模块
+
+- `app/modules/weather.py`：天气，`GET /api/v1/weather?city=北京`。
+- `app/modules/calendar.py`：日期与节假日，`GET /api/v1/calendar/today`。
+- `app/modules/news.py`：新闻，`GET /api/v1/news`。
+- `app/modules/word.py`：每日一单词，`GET /api/v1/word/today`。
+- `app/modules/daily_image.py`：每日图片，`GET /api/v1/image/today`。
+
+日期接口返回北京时间，节假日数据仍待接入。其余四个接口目前返回 501，表示功能尚未实现；组员可各自编辑对应文件，接入数据并根据需要增加接口。启动后在 `/docs` 查看和测试。

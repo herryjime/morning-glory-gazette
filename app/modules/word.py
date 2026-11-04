@@ -12,11 +12,13 @@
   同一日期、同一词库多次请求结果一致；词库增删后总数变化，结果可能改变。
 - 换个单词：随机取一条，并尽量避开当前单词（词库只有一条时允许重复）。
 """
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import Boolean, Integer, String, func, select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.database import Base, get_db
@@ -34,17 +36,17 @@ class Word(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     word: Mapped[str] = mapped_column(String(64), unique=True)
-    pronunciation: Mapped[str | None] = mapped_column(String(64), default=None)
-    part_of_speech: Mapped[str | None] = mapped_column(String(16), default=None)
+    pronunciation: Mapped[Optional[str]] = mapped_column(String(64), default=None)
+    part_of_speech: Mapped[Optional[str]] = mapped_column(String(16), default=None)
     meaning: Mapped[str] = mapped_column(String(120))
-    example: Mapped[str | None] = mapped_column(String(300), default=None)
-    example_translation: Mapped[str | None] = mapped_column(String(300), default=None)
+    example: Mapped[Optional[str]] = mapped_column(String(300), default=None)
+    example_translation: Mapped[Optional[str]] = mapped_column(String(300), default=None)
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_key: Mapped[int] = mapped_column(Integer, default=0, index=True)
 
 
 # (单词, 音标, 词性, 中文释义, 英文例句, 例句翻译)
-SAMPLE_WORDS: list[tuple[str, str | None, str | None, str, str | None, str | None]] = [
+SAMPLE_WORDS: list[tuple[str, Optional[str], Optional[str], str, Optional[str], Optional[str]]] = [
     ('almanac', '/ˈɔːlmənæk/', 'n.', '历书；年鉴', 'Grandpa keeps an almanac beside his armchair.', '爷爷在扶手椅旁放着一本历书。'),
     ('brisk', '/brɪsk/', 'adj.', '轻快的；清爽的', 'A brisk walk before breakfast clears my head.', '早饭前轻快地走一走，能让我头脑清醒。'),
     ('candid', '/ˈkændɪd/', 'adj.', '坦率的；直言不讳的', 'She gave a candid answer to a hard question.', '对一个难题，她给出了坦率的回答。'),
@@ -77,13 +79,13 @@ SAMPLE_WORDS: list[tuple[str, str | None, str | None, str, str | None, str | Non
 ]
 
 
-def _seed_if_empty(db: Session) -> int:
-    """词库为空时写入示例词条，返回写入条数。"""
-    total = db.scalar(select(func.count()).select_from(Word)) or 0
-    if total:
-        return 0
-    for order, (word, pronunciation, pos, meaning, example, translation) in enumerate(SAMPLE_WORDS):
-        db.add(Word(
+def _seed_if_empty(db: Session) -> None:
+    """Initialize the sample dictionary safely when the database is empty."""
+    if db.scalar(select(Word.id).limit(1)) is not None:
+        return
+
+    rows = [
+        dict(
             word=word,
             pronunciation=pronunciation,
             part_of_speech=pos,
@@ -92,14 +94,17 @@ def _seed_if_empty(db: Session) -> int:
             example_translation=translation,
             is_sample=True,
             sort_key=order,
-        ))
+        )
+        for order, (word, pronunciation, pos, meaning, example, translation)
+        in enumerate(SAMPLE_WORDS)
+    ]
+    db.execute(insert(Word).values(rows).on_conflict_do_nothing(index_elements=[Word.word]))
     db.commit()
-    return len(SAMPLE_WORDS)
 
 
 def _serialize(item: Word) -> dict:
     """统一空值处理：字段为空时返回 null，由前端显示“暂无”。"""
-    def clean(value: str | None) -> str | None:
+    def clean(value: Optional[str]) -> Optional[str]:
         return (value or '').strip() or None
 
     return {
@@ -115,14 +120,14 @@ def _serialize(item: Word) -> dict:
     }
 
 
-def _pick(db: Session, *, today: bool, exclude: str | None = None) -> Word | None:
+def _pick(db: Session, *, selection_date: Optional[date], exclude: Optional[str] = None) -> Optional[Word]:
     _seed_if_empty(db)
     total = db.scalar(select(func.count()).select_from(Word)) or 0
     if total == 0:  # 兜底：写入失败时不编造词条
         return None
 
-    if today:
-        offset = datetime.now(BEIJING).date().toordinal() % total
+    if selection_date is not None:
+        offset = selection_date.toordinal() % total
         return db.scalars(
             select(Word).order_by(Word.sort_key, Word.id).offset(offset).limit(1)
         ).first()
@@ -136,12 +141,12 @@ def _pick(db: Session, *, today: bool, exclude: str | None = None) -> Word | Non
     return db.scalars(select(Word).order_by(func.random()).limit(1)).first()
 
 
-def _respond(db: Session, *, today: bool, exclude: str | None = None) -> Response:
-    item = _pick(db, today=today, exclude=exclude)
+def _respond(db: Session, *, today: bool, exclude: Optional[str] = None) -> Response:
+    current_date = datetime.now(BEIJING).date()
+    item = _pick(db, selection_date=current_date if today else None, exclude=exclude)
     if item is None:
         raise HTTPException(503, '词库暂时没有可用词条，请稍后再试或联系管理员导入单词')
-    date = datetime.now(BEIJING).date().isoformat()
-    return Response(data={'date': date, 'timezone': 'Asia/Shanghai', 'word': _serialize(item)})
+    return Response(data={**_serialize(item), 'date': current_date.isoformat(), 'timezone': 'Asia/Shanghai'})
 
 
 @router.get('/today', response_model=Response[dict])
@@ -152,7 +157,7 @@ def get_today_word(db: Session = Depends(get_db)):
 
 @router.get('/random', response_model=Response[dict])
 def get_random_word(
-    exclude: str | None = Query(default=None, max_length=64, description='当前单词，尽量避开'),
+    exclude: Optional[str] = Query(default=None, max_length=64, description='当前单词，尽量避开'),
     db: Session = Depends(get_db),
 ):
     """随机单词：供“换一个”按钮使用，词库只有一条时允许重复。"""

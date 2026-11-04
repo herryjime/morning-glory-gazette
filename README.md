@@ -41,3 +41,12 @@ uvicorn app.main:app --reload
 - `app/modules/daily_image.py`：每日图片，`GET /api/v1/image/today`。
 
 日期接口返回北京时间，节假日数据仍待接入。其余四个接口目前返回 501，表示功能尚未实现；组员可各自编辑对应文件，接入数据并根据需要增加接口。启动后在 `/docs` 查看和测试。
+
+## 每日图片模块（成员五）
+
+- 后端：`app/modules/daily_image.py`，`GET /api/v1/image/today`、`GET /api/v1/image/random?exclude=<当前图片地址>`。
+- 返回 `data`：`title`、`image_url`、`author`、`source_url`；无作者/来源时为 `null`。
+- 今日图片按北京时间日期稳定选取（同一天结果一致，跨天轮换）；`exclude` 支持完整 URL 或站内路径。
+- 图片为站内自绘 SVG 插画（CC0，无第三方依赖），见 `app/static/images/NOTICE.md`；清单为空或文件缺失时返回 503。
+- 前端：`app/static/js/daily_image.js`，含加载中/成功/无数据/失败四种状态，图片失效时显示备用画面，全部使用 `textContent` 写入。
+- 测试：`tests/test_daily_image.py`（稳定性、exclude、路径安全、空清单降级等 32 项断言）。

@@ -16,7 +16,6 @@ async function loadWord(random=false){
  }catch{status.textContent='暂时无法获取单词，请稍后再试。'}
 }
 loadWord();
-document.querySelector('#next-picture').addEventListener('click',()=>{const active=document.querySelector('#picture-art').classList.toggle('evening');document.querySelector('#picture-status').textContent=active?'暮色风景':'晨间风景'});
 document.querySelector('#city-form').addEventListener('submit',async e=>{e.preventDefault();const city=document.querySelector('#city-input').value.trim(),status=document.querySelector('#weather-status');if(!city){status.textContent='请输入城市名称。';return}status.textContent='正在查询天气…';try{const res=await fetch(`/api/v1/weather?city=${encodeURIComponent(city)}`);if(!res.ok)throw Error();const {data}=await res.json();document.querySelector('#weather-city').textContent=data.city||city;document.querySelector('#temperature').textContent=data.temperature==null?'—':`${data.temperature}°`;document.querySelector('#weather-description').textContent=data.condition||'暂无天气状况';status.textContent='天气已更新。'}catch{status.textContent='天气服务暂时不可用，请稍后再试。'}});
 async function loadNews(){
  const list=document.querySelector('#news-list'),button=document.querySelector('#refresh-news');

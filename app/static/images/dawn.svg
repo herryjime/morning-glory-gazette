@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-labelledby="t">
+  <title id="t">晨间的山与日出</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7d9c4"/><stop offset="0.45" stop-color="#f3c0ae"/><stop offset="1" stop-color="#e7b9c8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff4d8" stop-opacity="0.95"/><stop offset="1" stop-color="#fff4d8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#sky)"/>
+  <circle cx="700" cy="330" r="260" fill="url(#glow)"/>
+  <circle cx="700" cy="330" r="86" fill="#ffe8b6"/>
+  <g fill="#ffffff" opacity="0.34">
+    <ellipse cx="250" cy="170" rx="120" ry="26"/><ellipse cx="320" cy="152" rx="80" ry="20"/>
+    <ellipse cx="930" cy="140" rx="104" ry="20"/>
+  </g>
+  <path d="M0 430 L200 320 L340 400 L520 300 L700 420 L880 350 L1060 430 L1200 380 L1200 675 L0 675Z" fill="#c79aae" opacity="0.62"/>
+  <path d="M0 480 L170 400 L330 470 L500 392 L690 480 L860 425 L1030 492 L1200 440 L1200 675 L0 675Z" fill="#9c7590" opacity="0.72"/>
+  <path d="M0 540 L180 486 L360 536 L560 470 L760 540 L960 500 L1200 546 L1200 675 L0 675Z" fill="#6f5670"/>
+  <path d="M0 600 C220 560 420 626 640 596 C860 566 1030 610 1200 588 L1200 675 L0 675Z" fill="#4b3d52"/>
+  <g stroke="#4b3d52" stroke-width="3" stroke-linecap="round" opacity="0.5">
+    <path d="M150 545 l0 -26 M170 552 l0 -20 M330 552 l0 -24 M620 505 l0 -22 M940 528 l0 -26"/>
+  </g>
+</svg>

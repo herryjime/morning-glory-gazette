@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-labelledby="t">
+  <title id="t">稻田里的薄雾</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e7eddc"/><stop offset="0.7" stop-color="#f4e8cf"/><stop offset="1" stop-color="#f2dfbb"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#sky)"/>
+  <circle cx="900" cy="160" r="58" fill="#fff3cf"/>
+  <g fill="#a9bfa0" opacity="0.6">
+    <path d="M0 400 L180 356 L360 402 L560 366 L760 408 L960 372 L1200 406 L1200 430 L0 430Z"/>
+  </g>
+  <g fill="#8aa982" opacity="0.75">
+    <path d="M0 440 L160 402 L340 444 L540 410 L740 448 L940 416 L1200 448 L1200 675 L0 675Z"/>
+  </g>
+  <rect y="430" width="1200" height="30" fill="#ffffff" opacity="0.34"/>
+  <g fill="#7b9a63">
+    <path d="M0 520 C240 494 430 546 660 512 C880 480 1040 534 1200 506 L1200 675 L0 675Z"/>
+  </g>
+  <g stroke="#5f7c4a" stroke-width="3" opacity="0.6" stroke-linecap="round">
+    <path d="M60 560 q14 -40 34 -60"/><path d="M130 570 q10 -44 30 -66"/><path d="M210 566 q12 -42 32 -62"/>
+    <path d="M300 582 q12 -42 30 -64"/><path d="M400 574 q14 -40 32 -60"/><path d="M500 586 q10 -44 28 -66"/>
+    <path d="M610 570 q12 -42 30 -62"/><path d="M720 584 q14 -40 32 -62"/><path d="M830 574 q10 -42 28 -62"/>
+    <path d="M940 588 q12 -42 30 -64"/><path d="M1050 574 q14 -40 32 -60"/><path d="M1140 586 q12 -42 30 -62"/>
+  </g>
+  <path d="M0 640 C280 610 520 660 780 634 C980 614 1100 642 1200 626 L1200 675 L0 675Z" fill="#6d8a55"/>
+  <g stroke="#8b6f4e" stroke-width="6" stroke-linecap="round" opacity="0.8">
+    <path d="M150 470 v-56"/><path d="M150 430 l-26 -18"/><path d="M150 430 l26 -18"/>
+    <path d="M1040 480 v-52"/><path d="M1040 444 l-24 -16"/><path d="M1040 444 l24 -16"/>
+  </g>
+</svg>

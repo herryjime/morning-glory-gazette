@@ -50,3 +50,15 @@ uvicorn app.main:app --reload
 - 图片为站内自绘 SVG 插画（CC0，无第三方依赖），见 `app/static/images/NOTICE.md`；清单为空或文件缺失时返回 503。
 - 前端：`app/static/js/daily_image.js`，含加载中/成功/无数据/失败四种状态，图片失效时显示备用画面，全部使用 `textContent` 写入。
 - 测试：`tests/test_daily_image.py`（稳定性、exclude、路径安全、空清单降级等 32 项断言）。
+
+## 每日地点图片（Unsplash）
+
+每日按北京时间从项目地点清单中选择主题，通过 Unsplash 搜索横图；“换一张”仍在同一地点主题内切换。照片为关键词搜索结果，不能保证实际拍摄地点；页面提供说明和摄影师、Unsplash 链接。图片搜索结果在服务端缓存一小时；没有密钥、网络不可用或图片加载失败时，页面会提示并使用站内插画。
+
+在 Unsplash 开发者平台创建应用，取得 Access Key，写入本机 `.env`：
+
+```text
+UNSPLASH_ACCESS_KEY=在此填入自己的密钥
+```
+
+不要将真实密钥提交到仓库或发送给其他人。重启后端后访问 `/api/v1/image/destination`。API 的额度、署名和使用规范以 Unsplash 官方文档为准。该功能需要联网；正式发布前应复核素材和平台使用条件。

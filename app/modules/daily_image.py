@@ -135,3 +135,107 @@ def get_random_image(
     exclude_path = urlparse(exclude).path if exclude else None
     candidates = [item for item in images if item['image_url'] != exclude_path] or images
     return Response(data=to_payload(random.choice(candidates)))
+
+@router.get('/discover', response_model=Response[ImageInfo], summary='探索更多图片')
+async def discover_image(exclude: Optional[str] = Query(default=None, max_length=255)) -> Response[ImageInfo]:
+    """优先从 Lorem Picsum 获取图片；服务不可用时回退站内插画。"""
+    import httpx
+    try:
+        page = random.randint(1, 10)
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get('https://picsum.photos/v2/list', params={'page': page, 'limit': 50})
+            response.raise_for_status()
+            items = response.json()
+        if not isinstance(items, list):
+            raise ValueError('invalid response')
+        choices = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            photo_id = item.get('id')
+            if not isinstance(photo_id, str) or not photo_id.isdigit():
+                continue
+            image_url = f'https://picsum.photos/id/{photo_id}/800/533'
+            source = item.get('url')
+            parsed_source = urlparse(source) if isinstance(source, str) else None
+            if image_url == exclude or not parsed_source or parsed_source.scheme != 'https' or parsed_source.hostname not in ('unsplash.com', 'www.unsplash.com'):
+                continue
+            choices.append(ImageInfo(title='发现一张照片', image_url=image_url,
+                                     author=item.get('author') if isinstance(item.get('author'), str) else None,
+                                     source_url=source))
+        if choices:
+            return Response(data=random.choice(choices))
+    except (httpx.HTTPError, ValueError, TypeError):
+        pass
+    return get_random_image(exclude=exclude)
+
+# 地点主题为人工整理的搜索词；搜索结果不保证拍摄地点完全准确。
+DESTINATIONS = [
+    {'country': '中国', 'place': '桂林', 'query': 'Guilin China landscape', 'description': '桂林以喀斯特山水景观闻名。'},
+    {'country': '日本', 'place': '富士山', 'query': 'Mount Fuji Japan landscape', 'description': '富士山位于日本本州中部。'},
+    {'country': '意大利', 'place': '多洛米蒂山', 'query': 'Dolomites Italy landscape', 'description': '多洛米蒂山位于意大利北部的阿尔卑斯山区。'},
+    {'country': '挪威', 'place': '罗弗敦群岛', 'query': 'Lofoten Norway landscape', 'description': '罗弗敦群岛位于挪威北部，以山海景观闻名。'},
+    {'country': '新西兰', 'place': '米尔福德峡湾', 'query': 'Milford Sound New Zealand landscape', 'description': '米尔福德峡湾位于新西兰南岛峡湾国家公园。'},
+    {'country': '加拿大', 'place': '班夫国家公园', 'query': 'Banff National Park Canada landscape', 'description': '班夫国家公园位于加拿大落基山脉。'},
+]
+_destination_cache = {}
+
+
+async def destination_photos(destination, key):
+    """服务端保存密钥，缓存搜索结果一小时；不将查询结果当作已核实拍摄地。"""
+    import time
+    import httpx
+    cache_key = (destination['query'], key)
+    cached = _destination_cache.get(cache_key)
+    if cached and time.monotonic() - cached[0] < 3600:
+        return cached[1]
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        response = await client.get('https://api.unsplash.com/search/photos',
+            params={'query': destination['query'], 'orientation': 'landscape', 'per_page': 20},
+            headers={'Authorization': f'Client-ID {key}', 'Accept-Version': 'v1'})
+        response.raise_for_status()
+        payload = response.json()
+    results = payload.get('results', []) if isinstance(payload, dict) else []
+    if not isinstance(results, list):
+        raise ValueError('invalid response')
+    photos = []
+    for photo in results:
+        if not isinstance(photo, dict):
+            continue
+        urls = photo.get('urls') or {}; user = photo.get('user') or {}; links = user.get('links') or {}
+        image_url = urls.get('regular'); profile = links.get('html'); photo_page = (photo.get('links') or {}).get('html')
+        def allowed(url, hosts):
+            if not isinstance(url, str): return False
+            parsed = urlparse(url)
+            return parsed.scheme == 'https' and parsed.hostname in hosts
+        if not (allowed(image_url, {'images.unsplash.com'}) and allowed(profile, {'unsplash.com', 'www.unsplash.com'}) and allowed(photo_page, {'unsplash.com', 'www.unsplash.com'})):
+            continue
+        if not isinstance(user.get('name'), str) or not user['name'].strip():
+            continue
+        photos.append({'image_url': image_url, 'author': user['name'].strip(), 'author_url': profile,
+                       'source_url': photo_page})
+    if not photos:
+        raise ValueError('no usable photos')
+    _destination_cache.clear()
+    _destination_cache[cache_key] = (time.monotonic(), photos)
+    return photos
+
+
+@router.get('/destination', summary='今日地点主题图片')
+async def destination_image(exclude: Optional[str] = Query(default=None, max_length=2048)):
+    """今日地点按北京时间选取；换图仍使用同一地点的搜索结果。"""
+    import httpx
+    from app.config import settings
+    destination = DESTINATIONS[beijing_today().toordinal() % len(DESTINATIONS)]
+    key = settings.unsplash_access_key.strip()
+    if not key:
+        raise HTTPException(status_code=503, detail='尚未配置 Unsplash 密钥，暂无法获取地点照片')
+    try:
+        photos = await destination_photos(destination, key)
+        available = [p for p in photos if p['image_url'] != exclude] or photos
+        photo = random.choice(available) if exclude else photos[0]
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=503, detail='地点照片暂时无法获取，请稍后重试')
+    return Response(data={**photo, 'title': f"{destination['country']} · {destination['place']}",
+                          'description': destination['description'], 'notice': '按地点关键词搜索，拍摄地请以图片来源为准',
+                          'provider': 'Unsplash'})

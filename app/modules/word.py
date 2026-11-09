@@ -18,7 +18,8 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import Boolean, Integer, String, func, select
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.database import Base, get_db
@@ -98,6 +99,10 @@ def _seed_if_empty(db: Session) -> None:
         for order, (word, pronunciation, pos, meaning, example, translation)
         in enumerate(SAMPLE_WORDS)
     ]
+    dialect = db.get_bind().dialect.name
+    if dialect not in ('sqlite', 'postgresql'):
+        raise RuntimeError('Unsupported database dialect for word seed')
+    insert = postgresql_insert if dialect == 'postgresql' else sqlite_insert
     db.execute(insert(Word).values(rows).on_conflict_do_nothing(index_elements=[Word.word]))
     db.commit()
 

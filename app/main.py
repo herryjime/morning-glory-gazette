@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import settings
-from app.modules import example, items, weather, calendar, news, word, daily_image
+from app.modules import example, items, weather, calendar, news, word, daily_image, tasks
 from app.database import Base, engine
 
 @asynccontextmanager
@@ -24,7 +24,7 @@ app.include_router(example.router, prefix='/api/v1')
 app.include_router(items.router, prefix='/api/v1')
 
 # 五位成员分别负责一个模块。
-for router in (weather.router, calendar.router, news.router, word.router, daily_image.router):
+for router in (weather.router, calendar.router, news.router, word.router, daily_image.router, tasks.router):
     app.include_router(router, prefix='/api/v1')
 
 @app.get('/', include_in_schema=False)

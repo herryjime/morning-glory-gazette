@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import settings
-from app.modules import example, items, weather, calendar, news, word, daily_image, tasks
+from app.modules import example, weather, calendar, news, word, daily_image, tasks
 from app.database import Base, engine
 
 @asynccontextmanager
@@ -21,7 +21,6 @@ static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=['*'], allow_headers=['*'])
 app.include_router(example.router, prefix='/api/v1')
-app.include_router(items.router, prefix='/api/v1')
 
 # 五位成员分别负责一个模块。
 for router in (weather.router, calendar.router, news.router, word.router, daily_image.router, tasks.router):

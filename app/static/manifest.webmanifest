@@ -1,0 +1,18 @@
+{
+  "name": "晨光早报",
+  "short_name": "晨光早报",
+  "description": "汇集天气、节假日、每日待办、实时热搜、每日单词与每日一图的个人信息首页",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f8fc",
+  "theme_color": "#706bd6",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

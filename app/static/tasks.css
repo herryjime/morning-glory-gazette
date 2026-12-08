@@ -1,22 +1,62 @@
-/* 任务：轻量的每日清单 */
-.task-card{position:relative;overflow:hidden;background:#fff;border:1px solid #ebeaf4;border-radius:20px;padding:23px;margin-top:16px;box-shadow:0 12px 30px rgba(70,67,113,.045)}.task-card::before{content:'';position:absolute;left:0;top:27px;width:3px;height:36px;border-radius:0 4px 4px 0;background:#9a93e3}.task-heading{align-items:flex-start;gap:20px}.task-overline{display:block;color:#a6a2c2;font-size:10px;letter-spacing:.06em}.task-heading h2{display:flex;align-items:center;gap:9px;color:#34394e;font-size:18px;margin:9px 0 0}.task-heading h2 span{font-weight:500;color:#8881c0;background:#f2f0fc;border-radius:7px;padding:5px 8px;font-size:10px}.task-intro{font-size:11px;color:#a4adbb;margin:9px 0 0}.task-progress{min-width:65px;text-align:right;color:#7670c9;font-variant-numeric:tabular-nums}.task-progress strong{font:26px/1 Georgia,serif}.task-progress>span{font-size:12px;color:#c1bbd8;margin-left:2px}.task-progress small{display:block;font-size:10px;color:#adb3c0;margin-top:6px}.task-list{margin-top:18px}.task-item{border-top:1px solid #f1f1f6;margin:0;padding:13px 0}.task-item input{appearance:none;-webkit-appearance:none;width:21px;height:21px;border:1.5px solid #d8d9e8;border-radius:7px;display:grid;place-content:center;background:#fff;cursor:pointer}.task-item input:checked{background:#827bdb;border-color:#827bdb}.task-item input:checked::before{content:'✓';color:#fff;font-size:14px;line-height:1}.task-item span{color:#525c6d}.task-item span.done{color:#b2b8c3}.task-item button{color:#abb1c0;padding:8px 3px 8px 10px}.task-item button:hover{color:#d47b83}.task-status{margin:17px 0 0;padding:14px 15px;border-radius:11px;background:#f8f8fc;color:#a2a8b9;font-size:11px}.task-status:empty{display:none}.task-form{align-items:center;gap:8px;background:#f6f5fb;border:1px solid #efedf8;border-radius:12px;margin-top:17px;padding:5px 5px 5px 12px}.task-plus{color:#a39cd6;font-size:19px;line-height:1}.task-form input{border:0;background:transparent;padding:10px 0;color:#454c60;outline:none;font-size:12px}.task-form input::placeholder{color:#b5b8c5}.task-form button{background:#7770d4;border-radius:9px;padding:11px 15px;min-height:40px;font-weight:600}.task-form button:hover{background:#655ec4}@media(max-width:700px){.task-card{padding:20px;border-radius:18px}.task-form{margin-top:15px}.task-form button{min-height:44px}.task-item{padding:12px 0}}
 /* 每日任务：进度和输入区域作为视觉主体 */
-.task-card{position:relative;overflow:hidden;margin-top:18px;padding:0;border:1px solid #e8e6f4;border-radius:22px;background:#fff;box-shadow:0 12px 35px rgba(84,78,142,.07)}.task-card::before{display:none}.task-topline{height:42px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 22px;background:#f2f0ff;color:#8c85c8;font-size:10px;letter-spacing:.03em}.task-topline>span:last-child{color:#756ed0;font-weight:650}.task-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:23px 22px 8px}.task-heading h2{display:block;font-size:19px;color:#36364d;letter-spacing:.01em;margin:0}.task-intro{font-size:11px;color:#a3a5b5;margin:9px 0 0}.task-progress{--progress:0%;width:70px;height:70px;min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:50%;background:radial-gradient(closest-side,#fff 78%,transparent 80%),conic-gradient(#9188e7 var(--progress),#eeedf8 0);text-align:center;font-variant-numeric:tabular-nums}.task-progress div{line-height:1}.task-progress strong{font:20px/1 Georgia,serif;color:#7069c4}.task-progress div span{font-size:10px;color:#bbb7d1}.task-progress small{font-size:9px;color:#aaa6bb;margin-top:5px}.task-form{display:flex;align-items:center;gap:9px;margin:15px 22px 0;padding:6px 6px 6px 14px;border:1px solid #e9e6f5;border-radius:13px;background:#f9f8fd}.task-plus{font-size:17px;color:#aaa2da;line-height:1}.task-form input{flex:1;min-width:0;background:transparent;border:0;padding:10px 0;outline:none;font-size:12px;color:#45465d}.task-form input::placeholder{color:#b2b0c2}.task-form button{display:grid;place-items:center;flex:none;width:42px;height:42px;padding:0;border:0;border-radius:10px;background:#7a70d5;color:#fff;font-size:23px;line-height:1;font-weight:400}.task-form button:hover{background:#685ec3}.task-list-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:23px 22px 0;padding-bottom:11px;border-bottom:1px solid #f0eff5}.task-list-head span:first-child{font-size:12px;color:#6a687a;font-weight:650}.task-list-head span:last-child{font-size:10px;color:#b8b7c5}.task-list{padding:0;margin:0 22px;list-style:none}.task-item{display:flex;align-items:center;gap:12px;padding:15px 0;margin:0;border-top:0;border-bottom:1px solid #f4f3f8}.task-item:last-child{border-bottom:0}.task-item input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:22px;height:22px;border:1.5px solid #d7d5e6;border-radius:8px;background:#fff;cursor:pointer}.task-item input:checked{background:#867bdd;border-color:#867bdd}.task-item input:checked::before{content:'✓';color:#fff;font-size:14px;line-height:1}.task-item span{flex:1;font-size:13px;line-height:1.5;color:#52566a;overflow-wrap:anywhere}.task-item span.done{color:#b5b5c2;text-decoration:line-through}.task-item button{border:0;background:transparent;color:#bab8c7;padding:8px;font-size:11px}.task-status{margin:0 22px 20px;padding:25px 14px;background:transparent;text-align:center;color:#b1afc1;font-size:11px;line-height:1.7}.task-status:not(:empty)::before{content:'✧';display:block;font-size:27px;line-height:1;color:#d0caeb;margin-bottom:9px}.task-status:empty{display:none}.task-item:last-child{margin-bottom:8px}.task-form input:focus-visible,.task-form button:focus-visible,.task-item input:focus-visible,.task-item button:focus-visible{outline:3px solid #b5a6f4;outline-offset:2px}@media(max-width:700px){.task-card{border-radius:19px}.task-topline{padding:0 19px}.task-heading{padding:21px 19px 7px}.task-form{margin:15px 19px 0}.task-list-head{margin:22px 19px 0}.task-list{margin:0 19px}.task-status{margin:0 19px 18px}.task-form button{width:44px;height:44px}}
-/* 任务区：明确的彩色边框和输入边界 */
-.task-card{border:2px solid #b8b1eb;background:#f8f6ff;box-shadow:0 8px 24px rgba(110,99,187,.12)}
-.task-topline{background:#e8e4fb;color:#625ab1;border-bottom:1px solid #d8d2f4}
-.task-topline>span:last-child{color:#6258bd}
-.task-heading h2{color:#302d50}
-.task-intro{color:#797592}
-.task-progress{background:radial-gradient(closest-side,#f8f6ff 78%,transparent 80%),conic-gradient(#8074d8 var(--progress),#dedaf1 0)}
-.task-progress small{color:#7f7998}
-.task-form{background:#fff;border:1.5px solid #c7c1eb;box-shadow:0 3px 10px rgba(107,94,176,.07)}
+.task-card{position:relative;overflow:hidden;margin-top:18px;padding:0;border:2px solid #b8b1eb;border-radius:22px;background:#f8f6ff;box-shadow:0 8px 24px rgba(110,99,187,.12)}
+.task-topline{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 20px;background:#e8e4fb;color:#625ab1;border-bottom:1px solid #d8d2f4;font-size:10px;letter-spacing:.03em}
+.task-topline-actions{display:flex;align-items:center;gap:8px}
+.task-topline-actions>span{color:#6258bd;font-weight:650}
+.auth-chip{border:1px solid #c6bff0;background:#fff;color:#6359c2;border-radius:999px;padding:4px 10px;font-size:10px;font-weight:650;line-height:1.4;transition:background-color .15s,border-color .15s}
+.auth-chip:hover{background:#f2effe;border-color:#9e94e6}
+.auth-chip.is-logged-in{background:#706bd6;border-color:#706bd6;color:#fff}
+.task-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 22px 8px}
+.task-heading h2{display:block;font-size:19px;color:#302d50;letter-spacing:.01em;margin:0}
+.task-intro{font-size:11px;color:#797592;margin:9px 0 0}
+.task-progress{--progress:0%;width:70px;height:70px;min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:50%;background:radial-gradient(closest-side,#f8f6ff 78%,transparent 80%),conic-gradient(#8074d8 var(--progress),#dedaf1 0);text-align:center;font-variant-numeric:tabular-nums}
+.task-progress div{line-height:1}
+.task-progress strong{font:20px/1 Georgia,serif;color:#7069c4}
+.task-progress div span{font-size:10px;color:#9d97bc;margin-left:2px}
+.task-progress small{display:block;font-size:9px;color:#7f7998;margin-top:5px}
+.task-form{display:flex;align-items:center;gap:9px;margin:15px 22px 0;padding:6px 6px 6px 14px;border:1.5px solid #c7c1eb;border-radius:13px;background:#fff;box-shadow:0 3px 10px rgba(107,94,176,.07)}
 .task-form:focus-within{border-color:#776acb;box-shadow:0 0 0 3px rgba(119,106,203,.13)}
+.task-plus{font-size:17px;color:#aaa2da;line-height:1}
+.task-form input{flex:1;min-width:0;background:transparent;border:0;padding:10px 0;outline:none;font-size:12px;color:#45465d}
 .task-form input::placeholder{color:#8e8aa2}
-.task-form button{background:#7164c8;color:#fff}
-.task-list-head{border-color:#dedaf1}
-.task-list-head span:first-child{color:#514b70}
-.task-list-head span:last-child{color:#8e89a4}
-.task-item{border-color:#e6e2f3}
-.task-item input{border-color:#a49acb}
-.task-status{color:#837d9d}
+.task-form button{display:grid;place-items:center;flex:none;width:42px;height:42px;padding:0;border:0;border-radius:10px;background:#7164c8;color:#fff;font-size:23px;line-height:1}
+.task-form button:hover{background:#6256b8}
+.task-form button:disabled,.task-item button:disabled{opacity:.5}
+.task-list-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:22px 22px 0;padding-bottom:11px;border-bottom:1px solid #dedaf1}
+.task-list-head span:first-child{font-size:12px;color:#514b70;font-weight:650}
+.task-list-head span:last-child{font-size:10px;color:#8e89a4}
+.task-list{padding:0;margin:0 22px;list-style:none}
+.task-item{display:flex;align-items:center;gap:12px;padding:14px 0;margin:0;border-bottom:1px solid #e6e2f3}
+.task-item:last-child{border-bottom:0;margin-bottom:8px}
+.task-item input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:22px;height:22px;border:1.5px solid #a49acb;border-radius:8px;background:#fff;cursor:pointer}
+.task-item input:checked{background:#867bdd;border-color:#867bdd}
+.task-item input:checked::before{content:'✓';color:#fff;font-size:14px;line-height:1}
+.task-item span{flex:1;font-size:13px;line-height:1.5;color:#52566a;overflow-wrap:anywhere}
+.task-item span.done{color:#abaab9;text-decoration:line-through}
+.task-item button{border:0;background:transparent;color:#9e9ab0;padding:8px;font-size:11px}
+.task-item button:hover{color:#d47b83}
+.task-status{margin:0 22px 20px;padding:22px 14px;background:transparent;text-align:center;color:#837d9d;font-size:11px;line-height:1.7}
+.task-status:not(:empty)::before{content:'✧';display:block;font-size:26px;line-height:1;color:#c7c0e8;margin-bottom:8px}
+.task-status:empty{display:none}
+.task-form input:focus-visible,.task-form button:focus-visible,.task-item input:focus-visible,.task-item button:focus-visible,.auth-chip:focus-visible{outline:3px solid #b5a6f4;outline-offset:2px}
+/* 账号同步弹窗与单词朗读按钮 */
+.auth-dialog{width:min(350px,calc(100% - 36px));text-align:left}
+.auth-dialog h2,.auth-dialog .auth-desc{text-align:center}
+.auth-dialog-icon{background:#f0eeff;color:#706bd6}
+.auth-desc{font-size:12px;line-height:1.75;color:#7f8899;margin:10px 0 16px}
+.auth-form{display:grid;gap:10px}
+.auth-input{width:100%;padding:12px 13px;border:1.5px solid #e2e4ef;border-radius:11px;background:#f9fafd;font-size:13px;color:#273248}
+.auth-input:focus{outline:none;border-color:#7870d6;background:#fff}
+.auth-claim{display:flex;align-items:center;gap:8px;font-size:11px;color:#6e7789;cursor:pointer;margin-top:2px}
+.auth-claim input{width:16px;height:16px;accent-color:#706bd6}
+.auth-error{margin:0;font-size:12px;color:#d15968;text-align:center;line-height:1.5}
+.auth-error:empty{display:none}
+.auth-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.auth-dialog button.auth-primary{background:#706bd6;color:#fff}
+.auth-dialog button.auth-secondary{background:#efeeff;color:#635cc4}
+.auth-dialog button.auth-ghost{background:transparent;color:#969fb0;min-height:36px;font-weight:500;margin-top:2px}
+.word-actions{display:flex;align-items:center;gap:6px}
+.word-speak{border:1px solid #d9d1ef;background:#fff;color:#685ca8;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:600;transition:background-color .15s,transform .12s}
+.word-speak:hover{background:#f5f2ff}
+.word-speak:active{transform:scale(.95)}
+@media(max-width:700px){.task-card{border-radius:19px}.task-topline{padding:6px 15px}.task-heading{padding:20px 18px 7px}.task-form{margin:14px 18px 0}.task-list-head{margin:20px 18px 0}.task-list{margin:0 18px}.task-status{margin:0 18px 18px}.task-form button{width:44px;height:44px}}

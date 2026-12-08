@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, patch
+import httpx
 from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
@@ -19,13 +20,49 @@ def test_default_weather_is_chengdu(monkeypatch):
     weather._CACHE.clear()
 
 
-def test_no_key_uses_open_meteo(monkeypatch):
+def test_no_key_uses_open_meteo_with_cache(monkeypatch):
     monkeypatch.setattr(settings, 'api_hz_id', '')
     monkeypatch.setattr(settings, 'api_hz_key', '')
-    data = {'city': '成都', 'now': {'temperature': 18}, 'today': {'condition': '多云'}, 'source': 'Open-Meteo'}
+    weather._CACHE.clear()
+    data = {'city': '成都', 'now': {'temperature': 18}, 'today': {'condition': '多云', 'high': 21, 'low': 13}, 'source': 'Open-Meteo'}
     with patch('app.modules.weather._open_meteo', new_callable=AsyncMock, return_value=data) as fetch:
         with TestClient(app) as client:
-            result = client.get('/api/v1/weather')
-    assert result.status_code == 200
-    assert result.json()['data']['source'] == 'Open-Meteo'
+            first = client.get('/api/v1/weather', params={'city': '四川省 成都市'})
+            second = client.get('/api/v1/weather', params={'city': '成都'})
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()['data']['source'] == 'Open-Meteo'
     fetch.assert_awaited_once_with('成都')
+    weather._CACHE.clear()
+
+
+def test_open_meteo_geocodes_arbitrary_city(monkeypatch):
+    monkeypatch.setattr(settings, 'api_hz_id', '')
+    monkeypatch.setattr(settings, 'api_hz_key', '')
+    weather._CACHE.clear()
+    weather._GEO_CACHE.clear()
+    original = httpx.AsyncClient
+
+    def handler(request: httpx.Request):
+        if 'geocoding-api.open-meteo.com' in str(request.url):
+            return httpx.Response(200, json={'results': [
+                {'name': '桂林市', 'latitude': 25.28, 'longitude': 110.29, 'country_code': 'CN', 'admin1': '广西'}
+            ]})
+        return httpx.Response(200, json={
+            'current': {'time': '2026-12-08T16:00', 'temperature_2m': 21.6, 'weather_code': 0},
+            'daily': {'temperature_2m_max': [24.8], 'temperature_2m_min': [15.2]},
+        })
+
+    def client(*args, **kwargs):
+        return original(transport=httpx.MockTransport(handler))
+
+    with patch('app.modules.weather.httpx.AsyncClient', side_effect=client):
+        with TestClient(app) as c:
+            res = c.get('/api/v1/weather', params={'city': '桂林'})
+    assert res.status_code == 200
+    body = res.json()['data']
+    assert body['city'] == '桂林'
+    assert body['today']['condition'] == '晴'
+    assert body['today']['high'] == 25
+    assert body['today']['low'] == 15
+    weather._CACHE.clear()
+    weather._GEO_CACHE.clear()

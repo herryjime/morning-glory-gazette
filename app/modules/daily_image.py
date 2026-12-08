@@ -136,38 +136,69 @@ def get_random_image(
     candidates = [item for item in images if item['image_url'] != exclude_path] or images
     return Response(data=to_payload(random.choice(candidates)))
 
-@router.get('/discover', response_model=Response[ImageInfo], summary='探索更多图片')
-async def discover_image(exclude: Optional[str] = Query(default=None, max_length=255)) -> Response[ImageInfo]:
-    """优先从 Lorem Picsum 获取图片；服务不可用时回退站内插画。"""
+_discover_cache: dict[int, tuple[float, list[ImageInfo]]] = {}
+
+
+async def _http_get_json(url: str, *, params: dict, headers: Optional[dict] = None, timeout: float = 5.0):
+    """优先使用默认网络环境请求；若本机代理失效导致连接错误，自动直连重试一次。"""
     import httpx
     try:
-        page = random.randint(1, 10)
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get('https://picsum.photos/v2/list', params={'page': page, 'limit': 50})
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(url, params=params, headers=headers)
             response.raise_for_status()
-            items = response.json()
-        if not isinstance(items, list):
-            raise ValueError('invalid response')
-        choices = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            photo_id = item.get('id')
-            if not isinstance(photo_id, str) or not photo_id.isdigit():
-                continue
-            image_url = f'https://picsum.photos/id/{photo_id}/800/533'
-            source = item.get('url')
-            parsed_source = urlparse(source) if isinstance(source, str) else None
-            if image_url == exclude or not parsed_source or parsed_source.scheme != 'https' or parsed_source.hostname not in ('unsplash.com', 'www.unsplash.com'):
-                continue
-            choices.append(ImageInfo(title='发现一张照片', image_url=image_url,
-                                     author=item.get('author') if isinstance(item.get('author'), str) else None,
-                                     source_url=source))
-        if choices:
-            return Response(data=random.choice(choices))
+            return response.json()
+    except httpx.TransportError:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.get(url, params=params, headers=headers)
+            response.raise_for_status()
+            return response.json()
+
+
+@router.get('/discover', response_model=Response[ImageInfo], summary='探索更多图片')
+async def discover_image(
+    exclude: Optional[str] = Query(default=None, max_length=255),
+    daily: bool = Query(default=False, description='为 true 时按北京时间稳定返回今日精选在线图片'),
+) -> Response[ImageInfo]:
+    """优先从 Lorem Picsum 获取图片；服务不可用时回退站内插画。"""
+    import time
+    import httpx
+    try:
+        ordinal = beijing_today().toordinal()
+        page = (ordinal % 10) + 1 if daily else random.randint(1, 10)
+        now = time.monotonic()
+        cached = _discover_cache.get(page)
+        if cached and now - cached[0] < 3600:
+            choices = cached[1]
+        else:
+            items = await _http_get_json('https://picsum.photos/v2/list', params={'page': page, 'limit': 50}, timeout=5.0)
+            if not isinstance(items, list):
+                raise ValueError('invalid response')
+            choices = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                photo_id = item.get('id')
+                if not isinstance(photo_id, str) or not photo_id.isdigit():
+                    continue
+                image_url = f'https://picsum.photos/id/{photo_id}/800/533'
+                source = item.get('url')
+                parsed_source = urlparse(source) if isinstance(source, str) else None
+                if not parsed_source or parsed_source.scheme != 'https' or parsed_source.hostname not in ('unsplash.com', 'www.unsplash.com'):
+                    continue
+                choices.append(ImageInfo(title='今日精选摄影' if daily else '发现一张照片', image_url=image_url,
+                                         author=item.get('author') if isinstance(item.get('author'), str) else None,
+                                         source_url=source))
+            if choices:
+                _discover_cache.clear()
+                _discover_cache[page] = (now, choices)
+        filtered = [c for c in choices if c.image_url != exclude] if exclude else choices
+        pool = filtered or choices
+        if pool:
+            picked = pool[ordinal % len(pool)] if (daily and not exclude) else random.choice(pool)
+            return Response(data=picked)
     except (httpx.HTTPError, ValueError, TypeError):
         pass
-    return get_random_image(exclude=exclude)
+    return get_today_image() if (daily and not exclude) else get_random_image(exclude=exclude)
 
 # 地点主题为人工整理的搜索词；搜索结果不保证拍摄地点完全准确。
 DESTINATIONS = [
@@ -184,17 +215,16 @@ _destination_cache = {}
 async def destination_photos(destination, key):
     """服务端保存密钥，缓存搜索结果一小时；不将查询结果当作已核实拍摄地。"""
     import time
-    import httpx
     cache_key = (destination['query'], key)
     cached = _destination_cache.get(cache_key)
     if cached and time.monotonic() - cached[0] < 3600:
         return cached[1]
-    async with httpx.AsyncClient(timeout=6.0) as client:
-        response = await client.get('https://api.unsplash.com/search/photos',
-            params={'query': destination['query'], 'orientation': 'landscape', 'per_page': 20},
-            headers={'Authorization': f'Client-ID {key}', 'Accept-Version': 'v1'})
-        response.raise_for_status()
-        payload = response.json()
+    payload = await _http_get_json(
+        'https://api.unsplash.com/search/photos',
+        params={'query': destination['query'], 'orientation': 'landscape', 'per_page': 20},
+        headers={'Authorization': f'Client-ID {key}', 'Accept-Version': 'v1'},
+        timeout=6.0,
+    )
     results = payload.get('results', []) if isinstance(payload, dict) else []
     if not isinstance(results, list):
         raise ValueError('invalid response')

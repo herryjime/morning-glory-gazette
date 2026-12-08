@@ -67,6 +67,10 @@ SOURCE_2026 = '国务院办公厅关于2026年部分节假日安排的通知（�
 URL_2026 = 'https://www.chinanews.com/gn/2025/11-04/10509754.shtml'
 PUBLISHED_2026 = '2025-11-04'
 
+SOURCE_2027 = '国务院办公厅关于2027年部分节假日安排的通知（国办发明电〔2026〕10号）'
+URL_2027 = 'https://www.gov.cn/zhengce/content/202611/content_6985172.htm'
+PUBLISHED_2027 = '2026-11-05'
+
 
 
 def _holiday(name, start, end, year, source, url, published, note=None, adjusted=()):
@@ -104,6 +108,18 @@ HOLIDAY_SEED: list[dict] = [
     *_holiday('国庆节', '2026-10-01', '2026-10-07', 2026, SOURCE_2026, URL_2026, PUBLISHED_2026,
               adjusted=['2026-09-20', '2026-10-10']),
 
+    # 2027 年：国务院办公厅 2026-11-05 通知（国办发明电〔2026〕10号）
+    *_holiday('元旦', '2027-01-01', '2027-01-03', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027),
+    *_holiday('春节', '2027-02-05', '2027-02-13', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027,
+              note='农历除夕至正月初八',
+              adjusted=['2027-01-31', '2027-02-14']),
+    *_holiday('清明节', '2027-04-03', '2027-04-05', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027),
+    *_holiday('劳动节', '2027-05-01', '2027-05-05', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027,
+              adjusted=['2027-05-08']),
+    *_holiday('端午节', '2027-06-09', '2027-06-09', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027),
+    *_holiday('中秋节', '2027-09-15', '2027-09-15', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027),
+    *_holiday('国庆节', '2027-10-01', '2027-10-07', 2027, SOURCE_2027, URL_2027, PUBLISHED_2027,
+              adjusted=['2027-09-26', '2027-10-09']),
 ]
 
 _seed_lock = Lock()
@@ -182,13 +198,13 @@ def _holiday_payload(record: CalendarHoliday, today: date) -> dict:
 def _next_holiday(db: Session, today: date) -> Optional[dict]:
     """向后查找下一个假期。
 
-    与组长约定的口径：当天属于官方安排（放假或调休上班）时，返回当天所在的假期本身
-    （days_left = 0，in_progress = true），不跳到下一个假期；当天不属于任何官方安排时，
-    才向后查找最近的假期。查不到则返回 None，由前端显示「暂无假期数据」。
+    当天正处于法定放假区间（day_type == '节假日'）时，返回当天所在的假期本身
+    （days_left = 0，in_progress = true），不跳到下一个假期；当天为工作日、周末或调休上班日时，
+    一律向后查找最近的一个未开始假期，避免节后调休显示已结束假期或跨月调休跳过更近的节日。
     """
     today_iso = today.isoformat()
     today_record = db.scalar(select(CalendarHoliday).where(CalendarHoliday.day == today_iso))
-    if today_record is not None:
+    if today_record is not None and today_record.day_type == DAY_TYPE_HOLIDAY:
         return _holiday_payload(today_record, today)
 
     upcoming = db.scalar(

@@ -64,8 +64,10 @@ let weatherRequest=0;
 function showCityError(message){const dialog=document.querySelector('#city-dialog');document.querySelector('#city-dialog-message').textContent=message;if(!dialog.open)dialog.showModal()}
 function extractCityName(raw){const tokens=raw.trim().split(/[\s,，/\-]+/).filter(Boolean);const last=tokens[tokens.length-1]||'';return last.length>2&&last.endsWith('市')?last.slice(0,-1):last}
 function weatherIcon(condition){if(!condition)return '☁';if(condition.includes('雷'))return 'ϟ';if(condition.includes('雪'))return '❄';if(condition.includes('雨'))return '☂';if(condition.includes('晴'))return '☀';if(condition.includes('雾'))return '≋';return '☁'}
+const AQI_CLASSES=['aqi-good','aqi-fair','aqi-lightly','aqi-moderately','aqi-heavily','aqi-severely'];
 function createWeatherRow(city){
  const row=document.createElement('li');row.className='weather-row';row.dataset.city=city;
+ const cityBlock=document.createElement('div');cityBlock.className='weather-city-block';
  const left=document.createElement('div');left.className='weather-city-wrap';
  const name=document.createElement('strong');name.className='weather-city-name';name.textContent=city;
  left.append(name);
@@ -74,6 +76,8 @@ function createWeatherRow(city){
   removeBtn.addEventListener('click',()=>{const currentName=row.dataset.city||city;const idx=weatherCities.indexOf(currentName);if(idx!==-1){weatherCities.splice(idx,1);saveWeatherCities()}row.remove();document.querySelector('#weather-status').textContent=`已移除${currentName}。`});
   left.append(removeBtn);
  }
+ const aqi=document.createElement('span');aqi.className='weather-aqi';
+ cityBlock.append(left,aqi);
  const details=document.createElement('div');details.className='weather-details';
  const icon=document.createElement('span');icon.className='weather-condition-icon';icon.setAttribute('aria-hidden','true');icon.textContent='·';
  const condGroup=document.createElement('div');condGroup.className='weather-condition-group';
@@ -81,8 +85,8 @@ function createWeatherRow(city){
  const range=document.createElement('span');range.className='weather-range';
  condGroup.append(condition,range);
  const temp=document.createElement('span');temp.className='weather-temperature';temp.textContent='—';
- details.append(icon,condGroup,temp);row.append(left,details);
- return {row,name,icon,condition,range,temp};
+ details.append(icon,condGroup,temp);row.append(cityBlock,details);
+ return {row,name,aqi,icon,condition,range,temp};
 }
 async function fetchWeather(query,elements){
  try{
@@ -97,9 +101,21 @@ async function fetchWeather(query,elements){
   const low=data.today?.low,high=data.today?.high;
   elements.range.textContent=(low!=null&&high!=null&&low!==''&&high!=='')?`${Math.round(Number(low))}°~${Math.round(Number(high))}°`:'';
   elements.temp.textContent=data.now?.temperature==null?'—':`${Math.round(Number(data.now.temperature))}°`;
+  elements.aqi.classList.remove(...AQI_CLASSES);
+  const aq=data.air_quality;
+  if(aq&&aq.aqi!=null){
+   const label=aq.level?.includes('污染')?aq.level:`空气${aq.level||''}`;
+   elements.aqi.textContent=`${label} · AQI ${aq.aqi}`;
+   if(aq.category&&AQI_CLASSES.includes(`aqi-${aq.category}`))elements.aqi.classList.add(`aqi-${aq.category}`);
+   if(aq.pm2_5!=null)elements.aqi.title=`PM2.5 ${aq.pm2_5} μg/m³`;
+  }else{
+   elements.aqi.textContent='';
+   elements.aqi.removeAttribute('title');
+  }
   return data;
  }catch(error){
   elements.icon.textContent='·';elements.condition.textContent='暂不可用';elements.range.textContent='';elements.temp.textContent='—';
+  elements.aqi.classList.remove(...AQI_CLASSES);elements.aqi.textContent='';
   throw error;
  }
 }

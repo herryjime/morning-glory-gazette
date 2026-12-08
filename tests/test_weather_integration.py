@@ -43,10 +43,15 @@ def test_open_meteo_geocodes_arbitrary_city(monkeypatch):
     original = httpx.AsyncClient
 
     def handler(request: httpx.Request):
-        if 'geocoding-api.open-meteo.com' in str(request.url):
+        url = str(request.url)
+        if 'geocoding-api.open-meteo.com' in url:
             return httpx.Response(200, json={'results': [
                 {'name': '桂林市', 'latitude': 25.28, 'longitude': 110.29, 'country_code': 'CN', 'admin1': '广西'}
             ]})
+        if 'air-quality-api.open-meteo.com' in url:
+            return httpx.Response(200, json={
+                'current': {'pm2_5': 21.0, 'pm10': 36.0, 'nitrogen_dioxide': 18.0, 'ozone': 62.0, 'us_aqi': 45},
+            })
         return httpx.Response(200, json={
             'current': {'time': '2026-12-08T16:00', 'temperature_2m': 21.6, 'weather_code': 0},
             'daily': {'temperature_2m_max': [24.8], 'temperature_2m_min': [15.2]},
@@ -64,5 +69,9 @@ def test_open_meteo_geocodes_arbitrary_city(monkeypatch):
     assert body['today']['condition'] == '晴'
     assert body['today']['high'] == 25
     assert body['today']['low'] == 15
+    assert body['air_quality']['aqi'] == 36
+    assert body['air_quality']['level'] == '优'
+    assert body['air_quality']['category'] == 'good'
+    assert body['air_quality']['pm2_5'] == 21.0
     weather._CACHE.clear()
     weather._GEO_CACHE.clear()

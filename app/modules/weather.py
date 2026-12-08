@@ -6,6 +6,8 @@
    支持全国及全球任意城市的中文/英文检索，同时配备进程内缓存与上限淘汰机制。
 """
 
+import asyncio
+import math
 import time
 
 import httpx
@@ -18,6 +20,7 @@ router = APIRouter(prefix='/weather', tags=['天气模块'])
 
 API_URL = 'https://cn.apihz.cn/api/tianqi/tqyb.php'
 OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
+OPEN_METEO_AIR_QUALITY_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search'
 
 CITY_MAP: dict[str, tuple[str, str]] = {
@@ -148,6 +151,9 @@ def _unify(payload: dict, province: str, place: str) -> dict:
         'wind_scale': payload.get('windleve2'),
     }
 
+    raw_aqi = payload.get('aqi') or now.get('aqi')
+    air_quality = _aqi_summary(int(float(raw_aqi))) if str(raw_aqi or '').replace('.', '', 1).isdigit() else None
+
     return {
         'city': payload.get('name') or place,
         'province': payload.get('sheng') or province,
@@ -163,6 +169,7 @@ def _unify(payload: dict, province: str, place: str) -> dict:
         },
         'today': today,
         'tomorrow': tomorrow,
+        'air_quality': air_quality,
         'alarms': [item.get('content') or item.get('title') for item in (payload.get('alarm') or []) if item],
     }
 
@@ -228,11 +235,95 @@ async def _resolve_coordinates(city: str) -> tuple[float, float, str, str | None
     return info
 
 
+# 中国《环境空气质量指数（AQI）技术规定》（HJ 633-2012）浓度限值折算表
+_CN_IAQI_TABLES: dict[str, tuple[list[tuple[float, int]], float]] = {
+    'pm2_5': ([(0, 0), (35, 50), (75, 100), (115, 150), (150, 200), (250, 300), (350, 400), (500, 500)], 1.0),
+    'pm10': ([(0, 0), (50, 50), (150, 100), (250, 150), (350, 200), (420, 300), (500, 400), (600, 500)], 1.0),
+    'sulphur_dioxide': ([(0, 0), (150, 50), (500, 100), (650, 150), (800, 200)], 1.0),
+    'nitrogen_dioxide': ([(0, 0), (100, 50), (200, 100), (700, 150), (1200, 200), (2340, 300), (3090, 400), (3840, 500)], 1.0),
+    'ozone': ([(0, 0), (160, 50), (200, 100), (300, 150), (400, 200), (800, 300), (1000, 400), (1200, 500)], 1.0),
+    # Open-Meteo 一氧化碳单位为 μg/m³，国标限值单位为 mg/m³（除以 1000）
+    'carbon_monoxide': ([(0, 0), (5, 50), (10, 100), (35, 150), (60, 200), (90, 300), (120, 400), (150, 500)], 0.001),
+}
+
+
+def _calc_iaqi(value: float, breakpoints: list[tuple[float, int]]) -> int:
+    if value <= 0:
+        return 0
+    for i in range(len(breakpoints) - 1):
+        bp_lo, i_lo = breakpoints[i]
+        bp_hi, i_hi = breakpoints[i + 1]
+        if value <= bp_hi:
+            return math.ceil((i_hi - i_lo) / (bp_hi - bp_lo) * (value - bp_lo) + i_lo)
+    return breakpoints[-1][1]
+
+
+def _aqi_summary(aqi: int, pm2_5: float | None = None, pm10: float | None = None) -> dict:
+    if aqi <= 50:
+        level, category = '优', 'good'
+    elif aqi <= 100:
+        level, category = '良', 'fair'
+    elif aqi <= 150:
+        level, category = '轻度污染', 'lightly'
+    elif aqi <= 200:
+        level, category = '中度污染', 'moderately'
+    elif aqi <= 300:
+        level, category = '重度污染', 'heavily'
+    else:
+        level, category = '严重污染', 'severely'
+    return {
+        'aqi': aqi,
+        'level': level,
+        'category': category,
+        'pm2_5': round(pm2_5, 1) if pm2_5 is not None else None,
+        'pm10': round(pm10, 1) if pm10 is not None else None,
+    }
+
+
+def _parse_air_quality(payload: dict | None) -> dict | None:
+    if not isinstance(payload, dict):
+        return None
+    current = payload.get('current')
+    if not isinstance(current, dict):
+        return None
+    iaqis: list[int] = []
+    for field, (table, scale) in _CN_IAQI_TABLES.items():
+        raw = current.get(field)
+        if isinstance(raw, (int, float)):
+            iaqis.append(_calc_iaqi(float(raw) * scale, table))
+    pm2_5 = float(current['pm2_5']) if isinstance(current.get('pm2_5'), (int, float)) else None
+    pm10 = float(current['pm10']) if isinstance(current.get('pm10'), (int, float)) else None
+    if iaqis:
+        return _aqi_summary(max(iaqis), pm2_5=pm2_5, pm10=pm10)
+    us_aqi = current.get('us_aqi')
+    if isinstance(us_aqi, (int, float)):
+        return _aqi_summary(int(round(float(us_aqi))), pm2_5=pm2_5, pm10=pm10)
+    return None
+
+
+async def _fetch_air_quality(client: httpx.AsyncClient, lat: float, lon: float) -> dict | None:
+    """获取空气质量；若空气质量子服务超时或不可用，返回 None 不影响主天气展示。"""
+    try:
+        res = await client.get(
+            OPEN_METEO_AIR_QUALITY_URL,
+            params={
+                'latitude': lat,
+                'longitude': lon,
+                'current': 'pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi',
+                'timezone': 'Asia/Shanghai',
+            },
+        )
+        res.raise_for_status()
+        return _parse_air_quality(res.json())
+    except (httpx.HTTPError, ValueError, TypeError):
+        return None
+
+
 async def _open_meteo(city: str) -> dict:
     lat, lon, resolved_city, province = await _resolve_coordinates(city)
     try:
         async with httpx.AsyncClient(timeout=8.0, trust_env=False) as client:
-            res = await client.get(
+            forecast_task = client.get(
                 OPEN_METEO_FORECAST_URL,
                 params={
                     'latitude': lat,
@@ -243,6 +334,8 @@ async def _open_meteo(city: str) -> dict:
                     'forecast_days': 1,
                 },
             )
+            aq_task = _fetch_air_quality(client, lat, lon)
+            res, air_quality = await asyncio.gather(forecast_task, aq_task)
             res.raise_for_status()
             data = res.json()
         current = data['current']
@@ -259,6 +352,7 @@ async def _open_meteo(city: str) -> dict:
                 'high': round(highs[0]) if highs and highs[0] is not None else None,
                 'low': round(lows[0]) if lows and lows[0] is not None else None,
             },
+            'air_quality': air_quality,
             'source': 'Open-Meteo',
         }
     except (httpx.HTTPError, KeyError, ValueError, TypeError):

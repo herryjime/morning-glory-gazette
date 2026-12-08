@@ -9,6 +9,7 @@
 import asyncio
 import math
 import time
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -64,9 +65,10 @@ CITY_MAP: dict[str, tuple[str, str]] = {
     '海口': ('海南', '海口'),
 }
 
-# 简单的进程内缓存：{缓存键: (过期时间戳, 结果)}，最多保留 128 条
+# 简单的进程内缓存：{缓存键: (过期时间戳, 结果)}，最多保留 128 条；_STALE_CACHE 用于上游临时限流时兜底
 MAX_CACHE_SIZE = 128
 _CACHE: dict[str, tuple[float, dict]] = {}
+_STALE_CACHE: dict[str, dict] = {}
 _GEO_CACHE: dict[str, tuple[float, float, str, str | None]] = {}
 
 
@@ -116,6 +118,9 @@ def _set_cached(key: str, data: dict) -> None:
         oldest_key = min(_CACHE, key=lambda k: _CACHE[k][0])
         _CACHE.pop(oldest_key, None)
     _CACHE[key] = (now + settings.weather_cache_seconds, data)
+    if len(_STALE_CACHE) >= MAX_CACHE_SIZE:
+        _STALE_CACHE.pop(next(iter(_STALE_CACHE)), None)
+    _STALE_CACHE[key] = data
 
 
 async def _fetch(province: str, place: str) -> dict:
@@ -359,6 +364,42 @@ async def _open_meteo(city: str) -> dict:
         raise HTTPException(503, '天气服务暂时无法获取，请稍后再试')
 
 
+async def _wttr_weather(city: str) -> dict:
+    """备用免费天气源（wttr.in）：当 Open-Meteo 在云平台共享 IP 下被限流时自动接管。"""
+    try:
+        async with httpx.AsyncClient(timeout=8.0, trust_env=False, follow_redirects=True) as client:
+            res = await client.get(
+                f'https://wttr.in/{quote(city)}',
+                params={'format': 'j1', 'lang': 'zh'},
+                headers={'User-Agent': 'curl/8.0'},
+            )
+            res.raise_for_status()
+            payload = res.json()
+        current = (payload.get('current_condition') or [{}])[0]
+        today_w = (payload.get('weather') or [{}])[0]
+        desc_zh = ((current.get('lang_zh') or [{}])[0]).get('value')
+        desc_en = ((current.get('weatherDesc') or [{}])[0]).get('value')
+        condition = (desc_zh or desc_en or '天气状况未知').strip()
+        temp_c = current.get('temp_C')
+        max_c = today_w.get('maxtempC')
+        min_c = today_w.get('mintempC')
+        return {
+            'city': city,
+            'province': CITY_MAP[city][0] if city in CITY_MAP else None,
+            'updated_at': current.get('localObsDateTime') or current.get('observation_time'),
+            'now': {'temperature': float(temp_c) if temp_c is not None else None},
+            'today': {
+                'condition': condition,
+                'high': round(float(max_c)) if max_c is not None else None,
+                'low': round(float(min_c)) if min_c is not None else None,
+            },
+            'air_quality': None,
+            'source': 'wttr.in',
+        }
+    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+        raise HTTPException(503, '天气服务暂时无法获取，请稍后再试')
+
+
 @router.get('', response_model=Response[dict])
 async def get_weather(city: str = Query('成都', description='城市名称，例如：成都、桂林、四川 成都')):
     """查询指定城市的实时天气与今日概况。"""
@@ -372,7 +413,18 @@ async def get_weather(city: str = Query('成都', description='城市名称，�
         cached = _get_cached(cache_key)
         if cached is not None:
             return Response(data=cached)
-        data = await _open_meteo(place)
+        try:
+            data = await _open_meteo(place)
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            try:
+                data = await _wttr_weather(place)
+            except HTTPException:
+                stale = _STALE_CACHE.get(cache_key)
+                if stale is not None:
+                    return Response(data=stale)
+                raise
         _set_cached(cache_key, data)
         if data.get('city'):
             _set_cached(f"open_meteo/{str(data['city']).lower()}", data)

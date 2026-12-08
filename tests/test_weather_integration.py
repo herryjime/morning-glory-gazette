@@ -75,3 +75,21 @@ def test_open_meteo_geocodes_arbitrary_city(monkeypatch):
     assert body['air_quality']['pm2_5'] == 21.0
     weather._CACHE.clear()
     weather._GEO_CACHE.clear()
+
+
+def test_open_meteo_503_falls_back_to_wttr(monkeypatch):
+    monkeypatch.setattr(settings, 'api_hz_id', '')
+    monkeypatch.setattr(settings, 'api_hz_key', '')
+    weather._CACHE.clear()
+    weather._STALE_CACHE.clear()
+    wttr_data = {'city': '成都', 'now': {'temperature': 14.0}, 'today': {'condition': '多云', 'high': 16, 'low': 9}, 'air_quality': None, 'source': 'wttr.in'}
+    with patch('app.modules.weather._open_meteo', new_callable=AsyncMock, side_effect=weather.HTTPException(503, 'rate limited')):
+        with patch('app.modules.weather._wttr_weather', new_callable=AsyncMock, return_value=wttr_data) as wttr:
+            with TestClient(app) as c:
+                res = c.get('/api/v1/weather', params={'city': '成都'})
+    assert res.status_code == 200
+    assert res.json()['data']['source'] == 'wttr.in'
+    assert res.json()['data']['today']['condition'] == '多云'
+    wttr.assert_awaited_once_with('成都')
+    weather._CACHE.clear()
+    weather._STALE_CACHE.clear()

@@ -364,6 +364,34 @@ async def _open_meteo(city: str) -> dict:
         raise HTTPException(503, '天气服务暂时无法获取，请稍后再试')
 
 
+def _translate_wttr_condition(text: str) -> str:
+    """将 wttr.in 可能返回的英文天气描述统一映射为中文，避免前端出现英文天气。"""
+    raw = (text or '').strip()
+    if not raw:
+        return '天气状况未知'
+    # 如果已经包含中文字符，直接返回
+    if any('\u4e00' <= ch <= '\u9fff' for ch in raw):
+        return raw
+    low = raw.lower()
+    if 'thunder' in low or 'storm' in low:
+        return '雷雨'
+    if 'snow' in low or 'blizzard' in low or 'sleet' in low or 'ice' in low:
+        return '雪'
+    if 'drizzle' in low:
+        return '毛毛雨'
+    if 'rain' in low or 'shower' in low:
+        return '雨'
+    if 'fog' in low or 'mist' in low or 'haze' in low:
+        return '雾'
+    if 'overcast' in low:
+        return '阴'
+    if 'partly cloudy' in low or 'cloudy' in low or 'cloud' in low:
+        return '多云'
+    if 'sunny' in low or 'clear' in low:
+        return '晴'
+    return raw
+
+
 async def _wttr_weather(city: str) -> dict:
     """备用免费天气源（wttr.in）：当 Open-Meteo 在云平台共享 IP 下被限流时自动接管。"""
     try:
@@ -379,7 +407,7 @@ async def _wttr_weather(city: str) -> dict:
         today_w = (payload.get('weather') or [{}])[0]
         desc_zh = ((current.get('lang_zh') or [{}])[0]).get('value')
         desc_en = ((current.get('weatherDesc') or [{}])[0]).get('value')
-        condition = (desc_zh or desc_en or '天气状况未知').strip()
+        condition = _translate_wttr_condition(desc_zh or desc_en or '')
         temp_c = current.get('temp_C')
         max_c = today_w.get('maxtempC')
         min_c = today_w.get('mintempC')

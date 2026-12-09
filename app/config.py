@@ -10,6 +10,8 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices('SECRET_KEY', 'secret_key'),
     )
     unsplash_access_key: str = ''
+    qweather_key: str = Field('', validation_alias=AliasChoices('QWEATHER_KEY', 'qweather_key'))
+    qweather_host: str = Field('', validation_alias=AliasChoices('QWEATHER_HOST', 'qweather_host'))
     api_hz_id: str = Field('', validation_alias=AliasChoices('APIHZ_ID', 'API_HZ_ID', 'api_hz_id'))
     api_hz_key: str = Field('', validation_alias=AliasChoices('APIHZ_KEY', 'API_HZ_KEY', 'api_hz_key'))
     weather_cache_seconds: int = 600

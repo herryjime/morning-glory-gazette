@@ -22,9 +22,58 @@ from app.schemas import Response
 router = APIRouter(prefix='/tasks', tags=['日期任务'])
 
 TOKEN_TTL_SECONDS = 30 * 24 * 3600
+LOGIN_WINDOW_SECONDS = 300
+LOGIN_MAX_ATTEMPTS = 5
 USERNAME_RE = re.compile(r'^[\u4e00-\u9fffA-Za-z0-9_\-]{2,32}$')
 _schema_lock = Lock()
 _checked_engines: set[int] = set()
+_login_lock = Lock()
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+
+
+def clear_login_failures() -> None:
+    with _login_lock:
+        _LOGIN_FAILURES.clear()
+
+
+def _login_rate_key(request: Request, username: str) -> str:
+    host = request.client.host if request.client and request.client.host else 'unknown'
+    return f'{host}:{username.strip().lower()}'
+
+
+def _check_login_rate_limit(key: str) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        attempts = [t for t in _LOGIN_FAILURES.get(key, []) if now - t < LOGIN_WINDOW_SECONDS]
+        if attempts:
+            _LOGIN_FAILURES[key] = attempts
+        else:
+            _LOGIN_FAILURES.pop(key, None)
+        if len(attempts) >= LOGIN_MAX_ATTEMPTS:
+            wait_min = max(1, int((LOGIN_WINDOW_SECONDS - (now - attempts[0]) + 59) // 60))
+            raise HTTPException(429, f'密码连续错误次数过多，请 {wait_min} 分钟后再试')
+
+
+def _record_login_failure(key: str) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        if key not in _LOGIN_FAILURES and len(_LOGIN_FAILURES) >= 1024:
+            expired_keys = [
+                k for k, ts in _LOGIN_FAILURES.items()
+                if not ts or now - ts[-1] >= LOGIN_WINDOW_SECONDS
+            ]
+            for k in expired_keys:
+                _LOGIN_FAILURES.pop(k, None)
+            if len(_LOGIN_FAILURES) >= 1024:
+                _LOGIN_FAILURES.pop(next(iter(_LOGIN_FAILURES)), None)
+        attempts = [t for t in _LOGIN_FAILURES.get(key, []) if now - t < LOGIN_WINDOW_SECONDS]
+        attempts.append(now)
+        _LOGIN_FAILURES[key] = attempts
+
+
+def _reset_login_failures(key: str) -> None:
+    with _login_lock:
+        _LOGIN_FAILURES.pop(key, None)
 
 
 class TaskUser(Base):
@@ -187,11 +236,15 @@ def register_account(body: AuthPayload, db: Session = Depends(get_db)):
 
 
 @router.post('/auth/login')
-def login_account(body: AuthPayload, db: Session = Depends(get_db)):
+def login_account(body: AuthPayload, request: Request, db: Session = Depends(get_db)):
     _ensure_schema(db)
+    rate_key = _login_rate_key(request, body.username)
+    _check_login_rate_limit(rate_key)
     user = db.scalar(select(TaskUser).where(TaskUser.username == body.username))
     if user is None or not _verify_password(body.password, user.password_hash):
+        _record_login_failure(rate_key)
         raise HTTPException(401, '用户名或密码不正确')
+    _reset_login_failures(rate_key)
     claimed = _claim_anonymous_tasks(db, body.claim_space, f'user:{user.id}')
     if claimed:
         db.commit()

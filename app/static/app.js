@@ -88,34 +88,39 @@ function createWeatherRow(city){
  details.append(icon,condGroup,temp);row.append(cityBlock,details);
  return {row,name,aqi,icon,condition,range,temp};
 }
+function applyWeatherData(data,elements){
+ if(data.city){elements.name.textContent=data.city;elements.row.dataset.city=data.city}
+ const description=data.today?.condition||'暂无天气';
+ elements.icon.textContent=weatherIcon(description);
+ elements.condition.textContent=description;
+ const low=data.today?.low,high=data.today?.high;
+ elements.range.textContent=(low!=null&&high!=null&&low!==''&&high!=='')?`${Math.round(Number(low))}°~${Math.round(Number(high))}°`:'';
+ elements.temp.textContent=data.now?.temperature==null?'—':`${Math.round(Number(data.now.temperature))}°`;
+ elements.aqi.classList.remove(...AQI_CLASSES);
+ const aq=data.air_quality;
+ if(aq&&aq.aqi!=null){
+  const label=aq.level?.includes('污染')?aq.level:`空气${aq.level||''}`;
+  elements.aqi.textContent=`${label} · AQI ${aq.aqi}`;
+  if(aq.category&&AQI_CLASSES.includes(`aqi-${aq.category}`))elements.aqi.classList.add(`aqi-${aq.category}`);
+  if(aq.pm2_5!=null)elements.aqi.title=`PM2.5 ${aq.pm2_5} μg/m³`;
+ }else{
+  elements.aqi.textContent='';
+  elements.aqi.removeAttribute('title');
+ }
+}
+function applyWeatherError(elements){
+ elements.icon.textContent='·';elements.condition.textContent='暂不可用';elements.range.textContent='';elements.temp.textContent='—';
+ elements.aqi.classList.remove(...AQI_CLASSES);elements.aqi.textContent='';
+}
 async function fetchWeather(query,elements){
  try{
   const response=await fetch(`/api/v1/weather?city=${encodeURIComponent(query)}`);
   const body=await response.json();
   if(!response.ok)throw Object.assign(new Error(body.message||'天气暂不可用'),{status:response.status});
-  const data=body.data;
-  if(data.city){elements.name.textContent=data.city;elements.row.dataset.city=data.city}
-  const description=data.today?.condition||'暂无天气';
-  elements.icon.textContent=weatherIcon(description);
-  elements.condition.textContent=description;
-  const low=data.today?.low,high=data.today?.high;
-  elements.range.textContent=(low!=null&&high!=null&&low!==''&&high!=='')?`${Math.round(Number(low))}°~${Math.round(Number(high))}°`:'';
-  elements.temp.textContent=data.now?.temperature==null?'—':`${Math.round(Number(data.now.temperature))}°`;
-  elements.aqi.classList.remove(...AQI_CLASSES);
-  const aq=data.air_quality;
-  if(aq&&aq.aqi!=null){
-   const label=aq.level?.includes('污染')?aq.level:`空气${aq.level||''}`;
-   elements.aqi.textContent=`${label} · AQI ${aq.aqi}`;
-   if(aq.category&&AQI_CLASSES.includes(`aqi-${aq.category}`))elements.aqi.classList.add(`aqi-${aq.category}`);
-   if(aq.pm2_5!=null)elements.aqi.title=`PM2.5 ${aq.pm2_5} μg/m³`;
-  }else{
-   elements.aqi.textContent='';
-   elements.aqi.removeAttribute('title');
-  }
-  return data;
+  applyWeatherData(body.data,elements);
+  return body.data;
  }catch(error){
-  elements.icon.textContent='·';elements.condition.textContent='暂不可用';elements.range.textContent='';elements.temp.textContent='—';
-  elements.aqi.classList.remove(...AQI_CLASSES);elements.aqi.textContent='';
+  applyWeatherError(elements);
   throw error;
  }
 }
@@ -123,10 +128,30 @@ async function loadWeatherList(){
  const request=++weatherRequest,list=document.querySelector('#weather-list'),status=document.querySelector('#weather-status'),refresh=document.querySelector('#weather-refresh');
  list.replaceChildren();refresh.disabled=true;status.textContent='正在更新天气…';
  const snapshot=[...weatherCities];
- const results=await Promise.allSettled(snapshot.map(city=>{const elements=createWeatherRow(city);list.append(elements.row);return fetchWeather(city,elements)}));
+ const rowMap=snapshot.map(city=>{const elements=createWeatherRow(city);list.append(elements.row);return {city,elements}});
+ let failed=0;
+ try{
+  const res=await fetch(`/api/v1/weather/batch?cities=${encodeURIComponent(snapshot.join(','))}`);
+  if(res.status===404){
+   const results=await Promise.allSettled(rowMap.map(({city,elements})=>fetchWeather(city,elements)));
+   failed=results.filter(r=>r.status==='rejected').length;
+  }else{
+   const body=await res.json();
+   if(!res.ok||!Array.isArray(body?.data?.items))throw Error();
+   if(request!==weatherRequest)return;
+   body.data.items.forEach((item,idx)=>{
+    const target=rowMap[idx];
+    if(!target)return;
+    if(item?.ok&&item.data)applyWeatherData(item.data,target.elements);
+    else{failed++;applyWeatherError(target.elements)}
+   });
+  }
+ }catch{
+  failed=rowMap.length;
+  rowMap.forEach(({elements})=>applyWeatherError(elements));
+ }
  if(request!==weatherRequest)return;
  refresh.disabled=false;
- const failed=results.filter(result=>result.status==='rejected').length;
  status.textContent=failed?`${failed} 个城市暂时无法获取，点击右上角重试。`:'天气数据已更新';
 }
 document.querySelector('#weather-refresh').addEventListener('click',loadWeatherList);

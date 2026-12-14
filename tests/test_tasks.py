@@ -37,6 +37,7 @@ def test_task_lifecycle_and_date_isolation():
             assert client.post('/api/v1/tasks', json={'date': 'invalid', 'title': '任务'}).status_code == 422
             assert client.patch('/api/v1/tasks/999', json={'completed': True}).status_code == 404
     finally:
+        tasks_module.clear_login_failures()
         app.dependency_overrides.pop(get_db, None)
         tasks_module._checked_engines.discard(id(engine))
         engine.dispose()
@@ -79,6 +80,27 @@ def test_device_space_isolation_and_account_claim():
             synced = client.get('/api/v1/tasks', params={'day': '2026-12-08'}, headers=auth_headers).json()['data']
             assert len(synced) == 1 and synced[0]['title'] == '准备答辩PPT'
     finally:
+        tasks_module.clear_login_failures()
+        app.dependency_overrides.pop(get_db, None)
+        tasks_module._checked_engines.discard(id(engine))
+        engine.dispose()
+
+
+def test_login_rate_limiting():
+    engine, override = _with_test_db()
+    app.dependency_overrides[get_db] = override
+    tasks_module.clear_login_failures()
+    try:
+        with TestClient(app) as client:
+            client.post('/api/v1/tasks/auth/register', json={'username': '限流测试', 'password': 'password123'})
+            for _ in range(tasks_module.LOGIN_MAX_ATTEMPTS):
+                res = client.post('/api/v1/tasks/auth/login', json={'username': '限流测试', 'password': 'wrongpassword'})
+                assert res.status_code == 401
+            locked = client.post('/api/v1/tasks/auth/login', json={'username': '限流测试', 'password': 'password123'})
+            assert locked.status_code == 429
+            assert '次数过多' in locked.json()['message']
+    finally:
+        tasks_module.clear_login_failures()
         app.dependency_overrides.pop(get_db, None)
         tasks_module._checked_engines.discard(id(engine))
         engine.dispose()

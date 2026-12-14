@@ -93,3 +93,26 @@ def test_open_meteo_503_falls_back_to_wttr(monkeypatch):
     wttr.assert_awaited_once_with('成都')
     weather._CACHE.clear()
     weather._STALE_CACHE.clear()
+
+
+def test_weather_batch_endpoint(monkeypatch):
+    monkeypatch.setattr(settings, 'api_hz_id', '')
+    monkeypatch.setattr(settings, 'api_hz_key', '')
+    monkeypatch.setattr(settings, 'qweather_key', '')
+    weather._CACHE.clear()
+
+    async def fake_open_meteo(city: str):
+        if city == '不存在城':
+            raise weather.HTTPException(404, '没有找到该城市')
+        return {'city': city, 'now': {'temperature': 16}, 'today': {'condition': '晴', 'high': 20, 'low': 10}, 'air_quality': {'aqi': 35, 'level': '优', 'category': 'good'}, 'source': 'Open-Meteo'}
+
+    with patch('app.modules.weather._open_meteo', side_effect=fake_open_meteo):
+        with TestClient(app) as c:
+            res = c.get('/api/v1/weather/batch', params={'cities': '成都,北京,不存在城'})
+    assert res.status_code == 200
+    payload = res.json()['data']
+    assert payload['total'] == 3 and payload['succeeded'] == 2
+    assert payload['items'][0]['ok'] is True and payload['items'][0]['data']['city'] == '成都'
+    assert payload['items'][1]['ok'] is True and payload['items'][1]['data']['city'] == '北京'
+    assert payload['items'][2]['ok'] is False and payload['items'][2]['code'] == 404
+    weather._CACHE.clear()

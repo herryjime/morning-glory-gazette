@@ -8,6 +8,7 @@
 
 import asyncio
 import math
+import re
 import time
 from urllib.parse import quote
 
@@ -529,25 +530,30 @@ async def _qweather_weather(city: str) -> dict:
         raise HTTPException(503, '和风天气服务暂时无法获取，请稍后再试')
 
 
-@router.get('', response_model=Response[dict])
-async def get_weather(city: str = Query('成都', description='城市名称，例如：成都、桂林、四川 成都')):
-    """查询指定城市的实时天气与今日概况。"""
+async def _resolve_city_weather(city: str, sem: asyncio.Semaphore | None = None) -> dict:
+    """获取单个城市的天气字典（优先命中缓存；缓存未命中时可通过信号量限制上游并发）。"""
     if not city or not city.strip():
         raise HTTPException(400, '城市不能为空')
 
     province, place = _split_city(city)
 
+    async def _with_sem(coro):
+        if sem is None:
+            return await coro
+        async with sem:
+            return await coro
+
     if settings.qweather_key.strip() and _qweather_base_url():
         cache_key = f'qweather/{place.lower()}'
         cached = _get_cached(cache_key)
         if cached is not None:
-            return Response(data=cached)
+            return cached
         try:
-            data = await _qweather_weather(place)
+            data = await _with_sem(_qweather_weather(place))
             _set_cached(cache_key, data)
             if data.get('city'):
                 _set_cached(f"qweather/{str(data['city']).lower()}", data)
-            return Response(data=data)
+            return data
         except HTTPException as exc:
             if exc.status_code != 503:
                 raise
@@ -556,31 +562,31 @@ async def get_weather(city: str = Query('成都', description='城市名称，�
         cache_key = f'open_meteo/{place.lower()}'
         cached = _get_cached(cache_key)
         if cached is not None:
-            return Response(data=cached)
+            return cached
         try:
-            data = await _open_meteo(place)
+            data = await _with_sem(_open_meteo(place))
         except HTTPException as exc:
             if exc.status_code != 503:
                 raise
             try:
-                data = await _wttr_weather(place)
+                data = await _with_sem(_wttr_weather(place))
             except HTTPException:
                 stale = _STALE_CACHE.get(cache_key)
                 if stale is not None:
-                    return Response(data=stale)
+                    return stale
                 raise
         _set_cached(cache_key, data)
         if data.get('city'):
             _set_cached(f"open_meteo/{str(data['city']).lower()}", data)
-        return Response(data=data)
+        return data
 
     cache_key = f'{province}/{place}'
     cached = _get_cached(cache_key)
     if cached is not None:
-        return Response(data=cached)
+        return cached
 
     try:
-        payload = await _fetch(province, place)
+        payload = await _with_sem(_fetch(province, place))
     except (httpx.HTTPError, ValueError):
         raise HTTPException(503, '天气服务暂时无法获取，请稍后再试')
 
@@ -589,4 +595,39 @@ async def get_weather(city: str = Query('成都', description='城市名称，�
 
     data = _unify(payload, province, place)
     _set_cached(cache_key, data)
-    return Response(data=data)
+    return data
+
+
+@router.get('', response_model=Response[dict])
+async def get_weather(city: str = Query('成都', description='城市名称，例如：成都、桂林、四川 成都')):
+    """查询指定城市的实时天气与今日概况。"""
+    return Response(data=await _resolve_city_weather(city))
+
+
+@router.get('/batch', response_model=Response[dict])
+async def get_weather_batch(
+    cities: str = Query(
+        '成都,北京,上海,杭州,重庆,广州,深圳,武汉,西安,南京,天津,绵阳',
+        max_length=600,
+        description='逗号分隔的城市列表，单次最多 24 个城市',
+    ),
+):
+    """批量查询多个城市天气，内部使用并发信号量控制上游请求峰值，避免触发云平台共享 IP 限流。"""
+    parsed = [part.strip() for part in re.split(r'[,，]+', cities or '') if part.strip()]
+    if not parsed:
+        raise HTTPException(400, '城市列表不能为空')
+    if len(parsed) > 24:
+        raise HTTPException(400, '单次批量查询最多支持 24 个城市')
+
+    sem = asyncio.Semaphore(3)
+
+    async def _one(raw_city: str) -> dict:
+        try:
+            data = await _resolve_city_weather(raw_city, sem=sem)
+            return {'query': raw_city, 'ok': True, 'data': data}
+        except HTTPException as exc:
+            return {'query': raw_city, 'ok': False, 'code': exc.status_code, 'message': str(exc.detail), 'data': None}
+
+    items = await asyncio.gather(*(_one(c) for c in parsed))
+    succeeded = sum(1 for item in items if item['ok'])
+    return Response(data={'items': list(items), 'total': len(items), 'succeeded': succeeded})

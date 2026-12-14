@@ -116,3 +116,47 @@ def test_weather_batch_endpoint(monkeypatch):
     assert payload['items'][1]['ok'] is True and payload['items'][1]['data']['city'] == '北京'
     assert payload['items'][2]['ok'] is False and payload['items'][2]['code'] == 404
     weather._CACHE.clear()
+
+
+def test_qweather_air_v1_cn_mee_parsing(monkeypatch):
+    monkeypatch.setattr(settings, 'qweather_key', 'test-qw-key')
+    monkeypatch.setattr(settings, 'qweather_host', 'example.re.qweatherapi.com')
+    weather._CACHE.clear()
+    weather._QWEATHER_CITY_CACHE.clear()
+    original = httpx.AsyncClient
+
+    def handler(request: httpx.Request):
+        path = request.url.path
+        if '/geo/v2/city/lookup' in path:
+            return httpx.Response(200, json={'code': '200', 'location': [{'id': '101270101', 'name': '成都', 'adm1': '四川省', 'lat': '30.66', 'lon': '104.10'}]})
+        if '/v7/weather/now' in path:
+            return httpx.Response(200, json={'code': '200', 'updateTime': '2026-12-14T10:00+08:00', 'now': {'temp': '6', 'feelsLike': '3', 'humidity': '90', 'text': '阴'}})
+        if '/v7/weather/3d' in path:
+            return httpx.Response(200, json={'code': '200', 'daily': [{'tempMax': '8', 'tempMin': '4'}]})
+        if '/airquality/v1/current/' in path:
+            return httpx.Response(200, json={
+                'indexes': [
+                    {'code': 'us-epa', 'aqi': 132},
+                    {'code': 'cn-mee', 'aqi': 68, 'category': '良'},
+                ],
+                'pollutants': [
+                    {'code': 'pm2p5', 'concentration': {'value': 49.0}},
+                    {'code': 'pm10', 'concentration': {'value': 55.0}},
+                ],
+            })
+        return httpx.Response(404)
+
+    def client(*args, **kwargs):
+        return original(transport=httpx.MockTransport(handler))
+
+    with patch('app.modules.weather.httpx.AsyncClient', side_effect=client):
+        with TestClient(app) as c:
+            res = c.get('/api/v1/weather', params={'city': '成都'})
+    assert res.status_code == 200
+    data = res.json()['data']
+    assert data['source'] == '和风天气'
+    assert data['air_quality']['aqi'] == 68
+    assert data['air_quality']['level'] == '良'
+    assert data['air_quality']['pm2_5'] == 49.0
+    weather._CACHE.clear()
+    weather._QWEATHER_CITY_CACHE.clear()

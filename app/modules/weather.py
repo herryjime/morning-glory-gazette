@@ -429,7 +429,7 @@ async def _wttr_weather(city: str) -> dict:
         raise HTTPException(503, '天气服务暂时无法获取，请稍后再试')
 
 
-_QWEATHER_CITY_CACHE: dict[str, tuple[str, str, str | None]] = {}
+_QWEATHER_CITY_CACHE: dict[str, tuple[str, str, str | None, float, float]] = {}
 
 
 def _qweather_base_url() -> str:
@@ -441,7 +441,9 @@ def _qweather_base_url() -> str:
     return host
 
 
-async def _qweather_lookup(client: httpx.AsyncClient, base: str, headers: dict, city: str) -> tuple[str, str, str | None]:
+async def _qweather_lookup(
+    client: httpx.AsyncClient, base: str, headers: dict, city: str
+) -> tuple[str, str, str | None, float, float]:
     if city in _QWEATHER_CITY_CACHE:
         return _QWEATHER_CITY_CACHE[city]
     res = await client.get(f'{base}/geo/v2/city/lookup', params={'location': city, 'number': 1}, headers=headers)
@@ -450,10 +452,13 @@ async def _qweather_lookup(client: httpx.AsyncClient, base: str, headers: dict, 
     if payload.get('code') != '200' or not payload.get('location'):
         raise HTTPException(404, '没有找到该城市，请检查输入名称')
     loc = payload['location'][0]
+    lat_default, lon_default = OPEN_METEO_CITIES.get(city, (30.67, 104.07))
     info = (
         str(loc['id']),
         _clean_region(str(loc.get('name') or city), ('市',)),
         str(loc.get('adm1') or '').strip() or None,
+        float(loc['lat']) if loc.get('lat') is not None else lat_default,
+        float(loc['lon']) if loc.get('lon') is not None else lon_default,
     )
     if len(_QWEATHER_CITY_CACHE) >= 256:
         _QWEATHER_CITY_CACHE.pop(next(iter(_QWEATHER_CITY_CACHE)), None)
@@ -461,17 +466,49 @@ async def _qweather_lookup(client: httpx.AsyncClient, base: str, headers: dict, 
     return info
 
 
+def _parse_qweather_air_v1(payload: dict) -> dict | None:
+    """解析和风天气 Air Quality v1 (/airquality/v1/current/{lat}/{lon}) 的中国生态环境部 cn-mee 官方 AQI。"""
+    if not isinstance(payload, dict):
+        return None
+    indexes = payload.get('indexes')
+    if not isinstance(indexes, list) or not indexes:
+        return None
+    chosen = next(
+        (item for item in indexes if isinstance(item, dict) and str(item.get('code', '')).startswith('cn-mee')),
+        indexes[0] if isinstance(indexes[0], dict) else None,
+    )
+    if not isinstance(chosen, dict) or chosen.get('aqi') is None:
+        return None
+    aqi_val = int(round(float(chosen['aqi'])))
+    pm25_val, pm10_val = None, None
+    for pol in payload.get('pollutants') or []:
+        if not isinstance(pol, dict):
+            continue
+        val = (pol.get('concentration') or {}).get('value')
+        if not isinstance(val, (int, float)):
+            continue
+        if pol.get('code') == 'pm2p5':
+            pm25_val = float(val)
+        elif pol.get('code') == 'pm10':
+            pm10_val = float(val)
+    return _aqi_summary(aqi_val, pm2_5=pm25_val, pm10=pm10_val)
+
+
 async def _qweather_weather(city: str) -> dict:
-    """和风天气官方实测接口（对接中国气象局 + 中国环境监测总站实测 AQI）。"""
+    """和风天气官方实测接口（对接中国气象局 + 中国环境监测总站 cn-mee 实测 AQI）。"""
     base = _qweather_base_url()
     headers = {'X-QW-Api-Key': settings.qweather_key.strip()}
     try:
         async with httpx.AsyncClient(timeout=8.0, trust_env=False) as client:
-            loc_id, resolved_city, province = await _qweather_lookup(client, base, headers, city)
+            loc_id, resolved_city, province, lat, lon = await _qweather_lookup(client, base, headers, city)
             now_task = client.get(f'{base}/v7/weather/now', params={'location': loc_id}, headers=headers)
             daily_task = client.get(f'{base}/v7/weather/3d', params={'location': loc_id}, headers=headers)
-            air_task = client.get(f'{base}/v7/air/now', params={'location': loc_id}, headers=headers)
-            now_res, daily_res, air_res = await asyncio.gather(now_task, daily_task, air_task, return_exceptions=True)
+            air_v1_task = client.get(
+                f'{base}/airquality/v1/current/{lat:.2f}/{lon:.2f}',
+                params={'lang': 'zh'},
+                headers=headers,
+            )
+            now_res, daily_res, air_res = await asyncio.gather(now_task, daily_task, air_v1_task, return_exceptions=True)
 
             if isinstance(now_res, Exception):
                 raise now_res
@@ -497,15 +534,11 @@ async def _qweather_weather(city: str) -> dict:
             if not isinstance(air_res, Exception):
                 try:
                     air_res.raise_for_status()
-                    a_payload = air_res.json()
-                    if a_payload.get('code') == '200' and a_payload.get('now'):
-                        a0 = a_payload['now']
-                        aqi_val = int(float(a0['aqi']))
-                        pm25_val = float(a0['pm2p5']) if a0.get('pm2p5') is not None else None
-                        pm10_val = float(a0['pm10']) if a0.get('pm10') is not None else None
-                        air_quality = _aqi_summary(aqi_val, pm2_5=pm25_val, pm10=pm10_val)
+                    air_quality = _parse_qweather_air_v1(air_res.json())
                 except (httpx.HTTPError, ValueError, TypeError):
                     pass
+            if air_quality is None:
+                air_quality = await _fetch_air_quality(client, lat, lon)
 
             return {
                 'city': resolved_city,

@@ -1,64 +1,78 @@
-# 五人项目通用后端框架
+# 晨光早报（Morning Glory Gazette）
 
-使用 Python、FastAPI 和 SQLAlchemy。提供统一返回格式、配置、跨域设置、数据库会话、示例接口和自动接口文档。
+一款**移动端优先**的晨间个人信息聚合首页，基于 **Python FastAPI + SQLAlchemy + PostgreSQL/SQLite** 构建。围绕五人团队模块化协作设计，将每日高频使用的**城市天气与空气质量、北京时间日历与法定节假日、中文实时热点、每日英语单词、每日精选图片**以及**跨端同步任务清单**整合为一体。
 
-## 启动
+- **线上公网首页**：https://morning-glory-gazette.onrender.com/
+- **在线 API 文档（Swagger UI）**：https://morning-glory-gazette.onrender.com/docs
 
-需要 Python 3.10 或以上。在本目录执行：
+---
+
+## 一、五人团队分工与模块划分
+
+每个功能模块在 `app/modules/` 下独立实现 `APIRouter`，由 `app/main.py` 统一挂载至 `/api/v1` 前缀，共享数据库连接池与统一 JSON 响应契约：
+
+| 模块 | 负责人 | 代码文件 | 核心功能说明 |
+| :--- | :--- | :--- | :--- |
+| **新闻模块**（组长） | 马军 | `app/modules/news.py` | 百度实时热搜（兼容 `rankList`）+ 今日头条热榜双源兜底、5 分钟服务端缓存、热点摘要详情 |
+| **天气与空气质量** | 周焱晖 | `app/modules/weather.py` | 支持任意中文城市检索、批量查询 `/batch`、实时气温与今日温差、国标 `HJ 633-2012` AQI 评级、和风/Open-Meteo/`wttr.in` 多源自动降级 |
+| **日期与节假日** | 李卓远 | `app/modules/calendar.py` | 强制按北京时间（`Asia/Shanghai`）计算，内置已核实的 2026–2027 国务院官方放假与调休安排、精准节日倒计时 |
+| **每日一单词** | 杨瑞 | `app/modules/word.py` | 内置 100 条精选词库（含音标、词性、释义与双语例句），按北京时间日期稳定轮换，前端支持英文语音朗读 |
+| **每日一图** | 陈冠宏 | `app/modules/daily_image.py` | 站内自绘 CC0 SVG 插画秒开兜底，后台异步加载 Unsplash 地点主题照片或每日固定精选摄影 |
+| **任务清单与认证** | 公共扩展 | `app/modules/tasks.py` | 近 7 天按日待办管理，支持 `X-Task-Space` 免登录本机空间与 `Bearer Token` 账号跨端同步、登录防暴力破解限流 |
+
+---
+
+## 二、核心 API 接口一览
+
+所有接口遵循统一响应信封：成功返回 `{"code": 0, "message": "success", "data": ...}`；失败返回对应 HTTP 状态码及 `{"code": <status>, "message": "<可读错误提示>", "data": null}`。
+
+| 分类 | 方法与路径 | 说明 |
+| :--- | :--- | :--- |
+| 系统 | `GET /health` | 服务健康探针，供 Render / Docker 自动探活 |
+| 天气 | `GET /api/v1/weather?city=成都` | 单城市实时天气、今日最高/最低温与国标空气质量 AQI |
+| 天气 | `GET /api/v1/weather/batch?cities=成都,北京,...` | 首页批量城市天气查询（内部信号量限流防上游封禁，最多 24 城） |
+| 日历 | `GET /api/v1/calendar/today` | 北京时间今日信息、工作日/调休/节假日类型及下一个法定节日倒计时 |
+| 日历 | `GET /api/v1/calendar/holidays?year=2027` | 查询已核实入库的官方放假与调休日期明细及数据来源 |
+| 新闻 | `GET /api/v1/news?refresh=false` | 获取 10 条中文实时热搜（`refresh=true` 可跳过缓存强制刷新） |
+| 单词 | `GET /api/v1/word/today` / `/random` / `/count` | 获取今日固定单词、排除当前词的随机单词及词库统计 |
+| 图片 | `GET /api/v1/image/today` / `/discover?daily=true` / `/destination` | 获取站内今日插画、每日精选在线摄影或 Unsplash 地点主题图片 |
+| 认证 | `POST /api/v1/tasks/auth/register` / `/login` | 注册或登录账号并签发 30 天有效期三段式 HMAC 无状态 Token（同一 IP+账号 5 分钟内连续输错 5 次触发 `429` 限流保护） |
+| 认证 | `GET /api/v1/tasks/auth/me` | 校验当前 `Authorization: Bearer <token>` 登录身份 |
+| 任务 | `GET / POST / PATCH / DELETE /api/v1/tasks` | 按日期增删改查个人待办事项（严格按 `owner_id` 隔离，越权返回 `404`） |
+
+---
+
+## 三、本地快速启动
+
+要求 **Python 3.10+**。在项目根目录执行：
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env  # Windows 可手动复制文件
-uvicorn app.main:app --reload
+cp .env.example .env             # 无第三方密钥也可直接启动（自动使用免密钥数据源）
+uvicorn app.main:app --reload --port 8004
 ```
 
-打开 http://127.0.0.1:8000/docs 测试接口；健康检查为 `/health`。示例：向 `/api/v1/example/greet` 发送 `{"name":"小组"}`。
+浏览器打开 http://127.0.0.1:8004/ 即可预览移动端首页（支持通过浏览器“添加到主屏幕”以 PWA 全屏模式运行）；接口调试可访问 http://127.0.0.1:8004/docs 。
 
-## 五人分工
+### 可选环境变量（`.env`）
 
-1. 每人负责一个模块，在 `app/modules/` 下新建文件，参考 `example.py` 创建独立的 `APIRouter`。
-2. 在 `app/main.py` 导入并用 `app.include_router(模块.router, prefix='/api/v1')` 注册。
-3. 开始之前共同约定模块路径、请求参数、返回字段和数据库表，避免重复实现。
-4. 成功响应使用 `Response(data=...)`，错误响应包含 `code`、`message`、`data`；HTTP 状态码也表示错误。
-5. 数据库操作可以注入 `Depends(get_db)`；需要自行定义 SQLAlchemy 模型和迁移。本框架不会自动建表。
+项目在**零密钥**状态下即可完整运行全部模块；如需接入特定第三方官方源，可在 `.env` 或云平台环境变量中按需填写（切勿将真实密钥提交到代码仓库）：
 
-默认使用本地 SQLite。部署时按需调整 `.env` 中数据库地址和允许跨域的前端地址，密钥不要提交到代码仓库。接入第三方服务时也应从环境变量读取密钥。
+- `SECRET_KEY`：任务账号 Token 的 HMAC-SHA256 签名密钥（云端 `render.yaml` 会自动生成随机值）。
+- `DATABASE_URL`：默认使用项目根目录 `sqlite:///./app.db`；填入 `postgres://...` 或 `postgresql://...` 时自动切换至 PostgreSQL。
+- `QWEATHER_KEY` & `QWEATHER_HOST`：配置后优先启用**和风天气**官方实测气温与中国环境监测总站 AQI，异常时自动降级回 Open-Meteo / `wttr.in`。
+- `UNSPLASH_ACCESS_KEY`：配置后启用 `/api/v1/image/destination` 地点主题摄影，未配置时自动降级至每日精选摄影与站内插画。
 
-运行测试：`python -m pytest -q`。这只是项目起点，登录鉴权、数据库迁移、生产环境部署和具体业务功能需要根据选题补充。
+---
 
-## 基础网页与数据库
+## 四、运行自动化测试与部署
 
-运行服务后访问 http://127.0.0.1:8000/。页面可添加、查看和删除示例记录，数据保存在项目目录的 `app.db` 中。数据库启动时也会自动创建示例表；如果修改了 `DATABASE_URL`，数据将存入该配置指向的数据库。`app/modules/items.py` 是前端与数据库联通的示例模块，确定选题后可以替换。`create_all` 不会迁移已有表结构，修改模型后需另行管理迁移。
+项目根目录已配置 `pytest.ini`，测试均采用内存数据库与 Mock 上游网络，无需外网或第三方密钥即可直接运行全部 **45 项测试用例**：
 
-## 晨光早报五个模块
-
-- `app/modules/weather.py`：天气，`GET /api/v1/weather?city=北京`。
-- `app/modules/calendar.py`：日期与节假日，`GET /api/v1/calendar/today`。
-- `app/modules/news.py`：新闻，`GET /api/v1/news`。
-- `app/modules/word.py`：每日一单词，`GET /api/v1/word/today`。
-- `app/modules/daily_image.py`：每日图片，`GET /api/v1/image/today`。
-
-日期接口返回北京时间，节假日数据仍待接入。其余四个接口目前返回 501，表示功能尚未实现；组员可各自编辑对应文件，接入数据并根据需要增加接口。启动后在 `/docs` 查看和测试。
-
-## 每日图片模块（成员五）
-
-- 后端：`app/modules/daily_image.py`，`GET /api/v1/image/today`、`GET /api/v1/image/random?exclude=<当前图片地址>`。
-- 返回 `data`：`title`、`image_url`、`author`、`source_url`；无作者/来源时为 `null`。
-- 今日图片按北京时间日期稳定选取（同一天结果一致，跨天轮换）；`exclude` 支持完整 URL 或站内路径。
-- 图片为站内自绘 SVG 插画（CC0，无第三方依赖），见 `app/static/images/NOTICE.md`；清单为空或文件缺失时返回 503。
-- 前端：`app/static/js/daily_image.js`，含加载中/成功/无数据/失败四种状态，图片失效时显示备用画面，全部使用 `textContent` 写入。
-- 测试：`tests/test_daily_image.py`（稳定性、exclude、路径安全、空清单降级等 32 项断言）。
-
-## 每日地点图片（Unsplash）
-
-每日按北京时间从项目地点清单中选择主题，通过 Unsplash 搜索横图；“换一张”仍在同一地点主题内切换。照片为关键词搜索结果，不能保证实际拍摄地点；页面提供说明和摄影师、Unsplash 链接。图片搜索结果在服务端缓存一小时；没有密钥、网络不可用或图片加载失败时，页面会提示并使用站内插画。
-
-在 Unsplash 开发者平台创建应用，取得 Access Key，写入本机 `.env`：
-
-```text
-UNSPLASH_ACCESS_KEY=在此填入自己的密钥
+```bash
+pytest -q
 ```
 
-不要将真实密钥提交到仓库或发送给其他人。重启后端后访问 `/api/v1/image/destination`。API 的额度、署名和使用规范以 Unsplash 官方文档为准。该功能需要联网；正式发布前应复核素材和平台使用条件。
+云端生产部署支持 **Render Blueprint**（`render.yaml` 一键创建 Web 服务 + 托管 PostgreSQL）、**Zeabur / Railway**（`Dockerfile` / `Procfile` 动态 `$PORT`）以及 **Linux Docker Compose**（`compose.yaml`），详细步骤见 [DEPLOYMENT.md](DEPLOYMENT.md)。
